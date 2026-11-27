@@ -22,7 +22,14 @@ export type StudioTab =
    *  `sqlTabs`, ...) are global, so `sql:0` in two connections used to be
    *  the same entry. Absent only on tabs saved before this field existed
    *  (see `stampLegacySqlTabs`). */
-  | { kind: "sql"; id: number; conn_id?: string }
+  | {
+      kind: "sql";
+      id: number;
+      conn_id?: string;
+      /** Set on the assistant's agent tab for this connection (spec 0029
+       *  AC-12), cleared on your first edit (AC-13). */
+      agentOwner?: string;
+    }
   | { kind: "new-table"; id: number }
   | {
       kind: "mongo";
@@ -36,7 +43,14 @@ export type StudioTab =
   /** MongoDB console (JSON query / aggregate / shell subset). Multiple per
    *  connection are allowed, like SQL editors. `database` is the console's
    *  initial db context (switchable via `use <db>` inside the editor). */
-  | { kind: "mongo-console"; conn_id: string; database: string; id: number }
+  | {
+      kind: "mongo-console";
+      conn_id: string;
+      database: string;
+      id: number;
+      /** See the `sql` tab's `agentOwner`. */
+      agentOwner?: string;
+    }
   /** Singleton per connection — shows the currently selected activity entry. */
   | { kind: "activity" }
   /** Singleton per connection — the Users & Privileges tab (Postgres roles). */

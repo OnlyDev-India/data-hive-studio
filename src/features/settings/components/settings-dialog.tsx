@@ -7,6 +7,7 @@ import {
   Keyboard,
   Palette,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -25,6 +26,7 @@ import { CommandPaletteSection } from "./command-palette-section";
 import { ShortcutsSection } from "./shortcuts-section";
 import { SqlFormatSection } from "./sql-format-section";
 import { ActivitySection } from "./activity-section";
+import { AiSection } from "./ai-section";
 import { LibrarySection } from "./library-section";
 import { AboutSection } from "./about";
 import { Button, Input } from "@/shared/components/ui";
@@ -51,6 +53,8 @@ export const SECTIONS: SectionMeta[] = [
   ...(WEB
     ? []
     : [{ id: "activity" as const, label: "Activity log", icon: History }]),
+  // The AI assistant is desktop only (spec 0026, AC-22).
+  ...(WEB ? [] : [{ id: "ai" as const, label: "AI", icon: Sparkles }]),
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -208,6 +212,7 @@ export function SettingsDialog({
                     <LibrarySection onClose={() => handle_open_change(false)} />
                   )}
                   {shown === "activity" && <ActivitySection />}
+                  {shown === "ai" && <AiSection />}
                   {shown === "about" && <AboutSection />}
                 </div>
               </div>

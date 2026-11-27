@@ -346,6 +346,28 @@ async fn interrupt_only_counts_as_stopped_when_stop_was_asked() {
     assert!(matches!(run_error(err, Some(&asked)), DbError::Cancelled));
 }
 
+/// The assistant's `list_objects` tool and schema summary go through the
+/// trait's `list_schema_objects`, so SQLite must answer it (spec 0030 AC-9).
+#[tokio::test]
+async fn list_schema_objects_reports_tables_and_views() {
+    use crate::db::{DbAdapter, SchemaObjectKind};
+    let a = test_adapter().await;
+    for sql in [
+        "CREATE TABLE b_items (id INTEGER)",
+        "CREATE TABLE a_users (id INTEGER)",
+        "CREATE VIEW v_users AS SELECT id FROM a_users",
+    ] {
+        sqlx::query(sql).execute(&a.pool).await.unwrap();
+    }
+    let names = |v: Vec<crate::db::SchemaObject>| v.into_iter().map(|o| o.name).collect::<Vec<_>>();
+    let tables = DbAdapter::list_schema_objects(&a, None, "main", SchemaObjectKind::Table).await.unwrap();
+    assert_eq!(names(tables), vec!["a_users", "b_items"]);
+    let views = DbAdapter::list_schema_objects(&a, None, "main", SchemaObjectKind::View).await.unwrap();
+    assert_eq!(names(views), vec!["v_users"]);
+    let seqs = DbAdapter::list_schema_objects(&a, None, "main", SchemaObjectKind::Sequence).await.unwrap();
+    assert!(seqs.is_empty());
+}
+
 /// The read only lock (spec 0007): a file opens with the read only flag, a temp
 /// copy runs with `query_only`, and every write path is refused.
 #[cfg(test)]

@@ -39,6 +39,12 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
     default: { key: ",", mod: true },
   },
   {
+    id: "app.toggleAssistant",
+    label: "Toggle assistant panel",
+    // The key VS Code uses for its right side panel (spec 0029 AC-1).
+    default: { key: "b", mod: true, alt: true },
+  },
+  {
     id: "grid.reload",
     label: "Reload table data",
     default: { key: "r", mod: true },
@@ -57,6 +63,13 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
     id: "editor.explain",
     label: "Explain statement",
     default: { key: "e", mod: true, shift: true },
+  },
+  {
+    id: "editor.askAssistant",
+    label: "Ask the assistant to write or change the query",
+    // Cmd+K over the editor (spec 0029 AC-32); nothing else in the app or
+    // CodeMirror's keymap uses it.
+    default: { key: "k", mod: true },
   },
   {
     id: "editor.save",

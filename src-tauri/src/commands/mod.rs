@@ -14,25 +14,35 @@ macro_rules! forward_cmd {
     };
 }
 
-mod connect;
+mod ai;
+mod ai_access;
+mod ai_chat;
+mod ai_history;
+mod ai_models;
 mod browse;
-mod query;
-mod ddl;
-mod system;
 mod compare;
-mod pipeline;
-mod sql_builder;
+mod connect;
+mod ddl;
 mod monitor;
+mod pipeline;
+mod query;
+mod sql_builder;
+mod system;
 
-pub use connect::*;
+pub use ai::*;
+pub use ai_access::*;
+pub use ai_chat::*;
+pub use ai_history::*;
+pub use ai_models::*;
 pub use browse::*;
-pub use query::*;
-pub use ddl::*;
-pub use system::*;
 pub use compare::*;
-pub use pipeline::*;
-pub use sql_builder::*;
+pub use connect::*;
+pub use ddl::*;
 pub use monitor::*;
+pub use pipeline::*;
+pub use query::*;
+pub use sql_builder::*;
+pub use system::*;
 
 fn to_err(e: crate::db::DbError) -> String {
     e.to_string()

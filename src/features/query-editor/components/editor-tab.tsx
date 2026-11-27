@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { recordRunOutcome } from "@/shared/components/query-editor/handles";
+import { askAssistant } from "@/shared/components/query-editor/assistant-requests";
+import { isTauri } from "@/shared/lib/runtime";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   ChevronDown,
@@ -57,6 +60,13 @@ import {
   type QueryEditorHandle,
 } from "@/shared/components/query-editor";
 import { EditorRunToolbar } from "./editor-run-toolbar";
+import { useAssistantBridge } from "../lib/use-assistant-bridge";
+import { useAgentTab, type AgentRunner } from "../lib/use-agent-tab";
+import type { AgentRunRequest } from "@/shared/components/query-editor/agent-runs";
+import {
+  AssistantSlot,
+  assistantAvailable,
+} from "@/shared/components/assistant-slot";
 import { FileBreadcrumb, useEditorScrolled } from "./file-breadcrumb";
 import type { ConfirmItem } from "@/shared/components/write-confirm-dialog";
 import { useWriteConfirm } from "@/shared/hooks/use-write-confirm";
@@ -87,6 +97,22 @@ type ErrorRange = { from: number; to: number; message: string };
  *  (run_all/run_target can fire several), so one statement's success must
  *  never wipe out another's still-pending error marker; only clearing the
  *  whole map (a fresh run, or the text changing) resets it. */
+/** The app wide assistant's actions on an editor tab (spec 0029 AC-32):
+ *  Cmd+K and Explain with AI. The web build has no assistant. */
+function editorAssistant(tab_key: string) {
+  if (!isTauri()) return undefined;
+  return {
+    ask: (request: string) => askAssistant("cmdk", tab_key, request),
+    explain: () => askAssistant("explain", tab_key),
+  };
+}
+
+/** Fix with AI on a failed run's banner, desktop only. */
+function fixWithAi(tab_key: string): (() => void) | undefined {
+  if (!isTauri()) return undefined;
+  return () => void askAssistant("fix", tab_key);
+}
+
 function useErrorRanges(editorRef: React.RefObject<QueryEditorHandle | null>) {
   const ranges = useRef(new Map<number, ErrorRange>());
   const sync = useCallback(() => {
@@ -465,6 +491,7 @@ function SqlEditorBody({
     () => useStudioStore.getState().sqlSeeds[tab_key] ?? "",
   );
   const editorRef = useRef<QueryEditorHandle>(null);
+  const assistant = useAssistantBridge(tab_key, editorRef);
   const { ranges: error_ranges, sync: sync_errors } = useErrorRanges(editorRef);
   // Drives the run-target button wording ("Run selection" vs. "Run query"
   // at the cursor) — see QueryEditorProps.onSelectionChange.
@@ -507,6 +534,12 @@ function SqlEditorBody({
     ? (conn?.server?.flavor ?? conn?.kind)
     : undefined;
   const supports_multi_db = conn?.kind !== "sqlite";
+  // The assistant writes in the connection's own language, so a Mongo
+  // connection gets it in the shell console, not in this SQL tab.
+  const assistant_enabled =
+    assistantAvailable() &&
+    conn?.kind !== "mongodb" &&
+    conn?.kind !== "documentdb";
   const recent_params = useStudioStore((s) => s.recentParams[conn_id]);
   const own_database = recent_params?.database ?? conn?.name ?? "";
   // Set when the tab was opened for a database and schema (the query
@@ -976,6 +1009,7 @@ function SqlEditorBody({
       query: string,
       range?: { from: number; to: number },
       previous?: QueryResult | null,
+      agent?: AgentRunner,
     ) => {
       // Only runs Stop can reach get an id (see `canCancelRun`).
       const run_id = canCancelRun(conn?.kind) ? crypto.randomUUID() : null;
@@ -1009,14 +1043,21 @@ function SqlEditorBody({
       });
       let res: QueryResult;
       try {
-        res = await runSqlStream(
-          conn_id,
-          query,
-          acc.push,
-          target_database,
-          run_schema,
-          run_id ?? undefined,
-        );
+        res = agent
+          ? await agent(
+              run_id,
+              acc.push,
+              target_database ?? null,
+              run_schema ?? null,
+            )
+          : await runSqlStream(
+              conn_id,
+              query,
+              acc.push,
+              target_database,
+              run_schema,
+              run_id ?? undefined,
+            );
       } catch (e) {
         res = {
           columns: [],
@@ -1080,6 +1121,7 @@ function SqlEditorBody({
             ? { ...res, ...streamed }
             : res,
       });
+      recordRunOutcome(tab_key, query, res.error);
       if (range) {
         if (res.error)
           error_ranges.current.set(id, { ...range, message: res.error });
@@ -1103,6 +1145,7 @@ function SqlEditorBody({
       on_schema_modified,
       sync_errors,
       error_ranges.current,
+      tab_key,
     ],
   );
 
@@ -1144,6 +1187,39 @@ function SqlEditorBody({
     resolve_bind_variables,
     confirm_if_dangerous,
   ]);
+
+  // Opened to run its seed (the assistant's Open in tab): run it once the
+  // database picker holds the tab's database, so it runs where it was read.
+  const run_on_open = useRef(!!useStudioStore.getState().runOnOpen[tab_key]);
+  useEffect(() => {
+    if (!run_on_open.current || (supports_multi_db && !database)) return;
+    run_on_open.current = false;
+    useStudioStore.getState().takeRunOnOpen(tab_key);
+    void run_all();
+  }, [database, supports_multi_db, run_all, tab_key]);
+
+  // The assistant's agent tab (spec 0029 AC-12): the statement replaces the
+  // text and runs read only into this tab's grid.
+  const run_for_agent = useCallback(
+    (request: AgentRunRequest, agent: AgentRunner) => {
+      if (request.database && supports_multi_db) setDatabase(request.database);
+      void run_query(
+        resolve_tab_id(1),
+        request.statement,
+        undefined,
+        undefined,
+        agent,
+      );
+    },
+    [supports_multi_db, run_query, resolve_tab_id],
+  );
+  useAgentTab({
+    connId: conn_id,
+    tabKey: tab_key,
+    text: sql_text,
+    setText: setSql,
+    run: run_for_agent,
+  });
 
   const run_target = useCallback(async () => {
     const targets = editorRef.current?.getTargets() ?? [];
@@ -1352,6 +1428,8 @@ function SqlEditorBody({
         on_save={() => void save_sql()}
         on_open={() => void open_sql_file()}
         on_save_to_library={() => editorRef.current?.openSaveToLibrary()}
+        on_assistant={assistant_enabled ? assistant.togglePanel : undefined}
+        assistant_open={assistant.panelOpen}
       />
       {file_path && (
         <FileBreadcrumb path={file_path} scrolled={editor_scroll.scrolled} />
@@ -1379,6 +1457,7 @@ function SqlEditorBody({
           lintReady={lint_ready}
           showInsertLabels={insert_labels_enabled}
           saveToLibrary
+          assistant={editorAssistant(tab_key)}
           height="100%"
         />
       </div>
@@ -1392,10 +1471,10 @@ function SqlEditorBody({
   // (not `react-resizable-panels`' own `defaultLayout` persistence — see
   // that hook's doc comment for why).
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0">
       <ResizablePanelGroup
         orientation="vertical"
-        className="min-h-0 flex-1"
+        className="min-h-0 min-w-0 flex-1"
         onLayoutChanged={onLayoutChanged}
         defaultLayout={defaultLayout}
       >
@@ -1533,6 +1612,15 @@ function SqlEditorBody({
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
+      {assistant_enabled && (
+        <AssistantSlot
+          tabKey={tab_key}
+          connId={conn_id}
+          database={target_database}
+          schema={run_schema}
+          getEditorContext={assistant.getEditorContext}
+        />
+      )}
     </div>
   );
 }
@@ -1704,6 +1792,7 @@ export function SqlResults({
           database={database}
           on_refresh={on_refresh}
           loading={loading}
+          on_fix={fixWithAi(tab_key)}
         />
       </div>
     );
@@ -1816,6 +1905,7 @@ function MongoEditorBody({
     () => useStudioStore.getState().sqlSeeds[tab_key] ?? DEFAULT_SCRIPT,
   );
   const editorRef = useRef<QueryEditorHandle>(null);
+  const assistant = useAssistantBridge(tab_key, editorRef);
   const { ranges: error_ranges, sync: sync_errors } = useErrorRanges(editorRef);
   // Drives the action bar's run-target button wording ("Run selection" vs.
   // "Run query" at the cursor) — see QueryEditorProps.onSelectionChange.
@@ -1957,6 +2047,7 @@ function MongoEditorBody({
       text: string,
       range?: { from: number; to: number },
       previous?: MongoRunResult | null,
+      agent?: AgentRunner,
     ) => {
       // A run always shows its result, even if the panel was hidden.
       openBottomPanel();
@@ -1996,14 +2087,28 @@ function MongoEditorBody({
         });
       });
       try {
-        let res = await runMongoStream(
-          conn_id,
-          db,
-          null,
-          text,
-          acc.push,
-          run_id ?? undefined,
-        );
+        let res: MongoRunResult = agent
+          ? await agent(run_id, acc.push, db, null).then((r) => ({
+              command: text,
+              columns: r.columns,
+              rows: r.rows,
+              documents: [],
+              rows_affected: 0,
+              is_select: true,
+              message: null,
+              error: r.error ?? null,
+              switch_db: null,
+              elapsed_ms: r.elapsed_ms,
+              cancelled: r.cancelled,
+            }))
+          : await runMongoStream(
+              conn_id,
+              db,
+              null,
+              text,
+              acc.push,
+              run_id ?? undefined,
+            );
         // Rows that streamed in are not in the result: put them back.
         const streamed = acc.finish();
         if (acc.started()) {
@@ -2035,6 +2140,7 @@ function MongoEditorBody({
           return;
         }
         patch(id, { result: res });
+        recordRunOutcome(tab_key, text, res.error);
         if (res.switch_db) setDb(res.switch_db);
         if (res.error) {
           flag_error(res.error);
@@ -2078,6 +2184,7 @@ function MongoEditorBody({
                 elapsed_ms: 0,
               },
         });
+        recordRunOutcome(tab_key, text, message);
         flag_error(message);
         if (range) editorRef.current?.markRunResult(range, "error");
       } finally {
@@ -2108,6 +2215,7 @@ function MongoEditorBody({
       text: string,
       range: { from: number; to: number } | undefined,
       batch_len: number,
+      agent?: AgentRunner,
     ) => {
       if (!keep_all_tabs && batch_len === 1) {
         // Nothing marked reusable yet (toggled off just now, or this is the
@@ -2118,7 +2226,7 @@ function MongoEditorBody({
         if (reuse_id !== null) {
           reusable_entry_id.current = reuse_id;
           setActiveId(reuse_id);
-          void run_query(reuse_id, text, range);
+          void run_query(reuse_id, text, range, undefined, agent);
           return;
         }
       }
@@ -2139,7 +2247,7 @@ function MongoEditorBody({
       ]);
       setActiveId(id);
       if (!keep_all_tabs && batch_len === 1) reusable_entry_id.current = id;
-      void run_query(id, text, range);
+      void run_query(id, text, range, undefined, agent);
     },
     [keep_all_tabs, run_query, active_id],
   );
@@ -2168,6 +2276,31 @@ function MongoEditorBody({
     error_ranges.current,
     confirm_writes,
   ]);
+
+  // Opened to run its seed (the assistant's Open in tab).
+  const run_on_open = useRef(!!useStudioStore.getState().runOnOpen[tab_key]);
+  useEffect(() => {
+    if (!run_on_open.current) return;
+    run_on_open.current = false;
+    useStudioStore.getState().takeRunOnOpen(tab_key);
+    void run_all();
+  }, [run_all, tab_key]);
+
+  // The assistant's agent tab (spec 0029 AC-12), as in the SQL tab.
+  const run_for_agent = useCallback(
+    (request: AgentRunRequest, agent: AgentRunner) => {
+      if (request.database) setDb(request.database);
+      run_in_tab(request.statement, undefined, 1, agent);
+    },
+    [run_in_tab],
+  );
+  useAgentTab({
+    connId: conn_id,
+    tabKey: tab_key,
+    text: script_text,
+    setText: setScript,
+    run: run_for_agent,
+  });
 
   const run_target = useCallback(async () => {
     const targets = editorRef.current?.getTargets() ?? [];
@@ -2370,6 +2503,8 @@ function MongoEditorBody({
         on_save={() => void save_script()}
         on_open={() => void open_script_file()}
         on_save_to_library={() => editorRef.current?.openSaveToLibrary()}
+        on_assistant={assistantAvailable() ? assistant.togglePanel : undefined}
+        assistant_open={assistant.panelOpen}
       />
       {file_path && (
         <FileBreadcrumb path={file_path} scrolled={editor_scroll.scrolled} />
@@ -2393,6 +2528,7 @@ function MongoEditorBody({
           lintEnabled={lint_enabled}
           lintReady={collections_db === db}
           saveToLibrary
+          assistant={editorAssistant(tab_key)}
           height="100%"
         />
       </div>
@@ -2403,10 +2539,10 @@ function MongoEditorBody({
   // only "results" mounts/unmounts — see the identical `SqlEditorBody` block
   // above for why.
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0">
       <ResizablePanelGroup
         orientation="vertical"
-        className="min-h-0 flex-1"
+        className="min-h-0 min-w-0 flex-1"
         onLayoutChanged={onLayoutChanged}
         defaultLayout={defaultLayout}
       >
@@ -2546,6 +2682,12 @@ function MongoEditorBody({
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
+      <AssistantSlot
+        tabKey={tab_key}
+        connId={conn_id}
+        database={db}
+        getEditorContext={assistant.getEditorContext}
+      />
     </div>
   );
 }
@@ -2634,6 +2776,7 @@ function MongoResults({
         database={database}
         on_refresh={on_refresh}
         loading={loading}
+        on_fix={fixWithAi(tab_key)}
       />
     </div>
   );

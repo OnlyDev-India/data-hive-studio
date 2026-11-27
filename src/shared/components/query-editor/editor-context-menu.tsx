@@ -22,7 +22,9 @@ import {
   Save,
   Scissors,
   Search,
+  Sparkles,
   TextSelect,
+  WandSparkles,
 } from "lucide-react";
 import {
   ContextMenu,
@@ -98,6 +100,7 @@ export function EditorContextMenu({
   searchBinding,
   onOpenSearch,
   disabled,
+  assistant,
 }: {
   children: ReactNode;
   /** Reads the live view lazily, at click time — never during render (a
@@ -124,6 +127,12 @@ export function EditorContextMenu({
   /** Opens `EditorSearchBar` — replaces `@codemirror/search`'s own
    *  `openSearchPanel`, which this menu used to call directly. */
   onOpenSearch: () => void;
+  /** The app wide assistant's editor actions (spec 0029 AC-32). */
+  assistant?: {
+    askBinding: ShortcutBinding;
+    onAsk: () => void;
+    onExplain: () => void;
+  };
 }) {
   const run = (command: (view: EditorView) => unknown) => () => {
     const view = getView();
@@ -175,6 +184,20 @@ export function EditorContextMenu({
             Save
             <Shortcut binding={saveBinding} />
           </ContextMenuItem>
+        )}
+        {assistant && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={assistant.onAsk}>
+              <WandSparkles className="size-3.5" />
+              Ask the assistant…
+              <Shortcut binding={assistant.askBinding} />
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={assistant.onExplain}>
+              <Sparkles className="size-3.5" />
+              Explain with AI
+            </ContextMenuItem>
+          </>
         )}
         <ContextMenuSeparator />
         <ContextMenuSub>

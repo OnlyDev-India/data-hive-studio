@@ -124,12 +124,14 @@ pub trait DbAdapter: Send + Sync {
         run: Option<&RunHandle>,
         on_batch: BatchSink<'_>,
     ) -> DbResult<QueryResult>;
-    /// Run one SELECT read only, whatever the connection's own flag:
+    /// Run one read read only, whatever the connection's own flag:
     /// Postgres in a `READ ONLY` transaction that is rolled back, SQLite with
-    /// `query_only` on. `time_ms` caps it (a time limit error past it). Rows
-    /// stream to `on_batch` as in `run_sql_stream`. `run` may be shared by
-    /// several of these at once; each arms its own canceller on it. SQL
-    /// engines only.
+    /// `query_only` on, MySQL in a read only transaction, and MongoDB through
+    /// the console read allowlist (spec 0007), where `sql` is one console
+    /// command and `database` the database it runs in. `time_ms` caps it (a
+    /// time limit error past it). Rows stream to `on_batch` as in
+    /// `run_sql_stream`. `run` may be shared by several of these at once on
+    /// SQL engines; each arms its own canceller on it.
     async fn run_read_only(
         &self,
         _database: Option<&str>,

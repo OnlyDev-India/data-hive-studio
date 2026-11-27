@@ -128,6 +128,8 @@ export function useFormActions(onInvalid: (tab: FormTabKey) => void) {
         await openSqliteFile(
           s.sqlite.path ?? "",
           guardFromForm(s.sqlite.guard),
+          undefined,
+          s.sqlite.name.trim() || undefined,
         );
       } else if (s.kind === "postgres") {
         if (useStudioStore.getState().pgConnecting) return;

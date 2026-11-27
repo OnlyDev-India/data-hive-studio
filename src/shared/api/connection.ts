@@ -34,8 +34,9 @@ export async function openDatabase(
 export async function openDatabasePath(
   path: string,
   guard?: ConnGuard,
+  savedName?: string,
 ): Promise<ConnectionInfo> {
-  return invoke("open_database_path", { path, guard });
+  return invoke("open_database_path", { path, guard, savedName });
 }
 
 /** Remember the real file a connection should save to (set after the first
@@ -98,12 +99,16 @@ export interface PgConnectParams extends ConnGuard {
   ssh?: SshConnectParams;
 }
 
-/** Connect to a PostgreSQL server (adapter installed in the home sidebar). */
+/** Connect to a PostgreSQL server (adapter installed in the home sidebar).
+ *  `savedName`: the saved entry this connect opens, if any. Rust treats it as
+ *  a naming hint only (spec 0030): it never sets an AI access level, and one
+ *  that doesn't match the opened target is dropped. */
 export async function connectPostgres(
   params: PgConnectParams,
+  savedName?: string,
 ): Promise<ConnectionInfo> {
   if (WEB) return webOpen("postgres", params);
-  return invoke("connect_postgres", { params });
+  return invoke("connect_postgres", { params, savedName });
 }
 
 /** Parameters for connecting to a MySQL or MariaDB server (spec 0025). The
@@ -120,9 +125,10 @@ export interface MySqlConnectParams extends Omit<PgConnectParams, "database"> {
 export async function connectMysql(
   params: MySqlConnectParams,
   kind: "mysql" | "mariadb",
+  savedName?: string,
 ): Promise<ConnectionInfo> {
   if (WEB) return webOpen(kind, params);
-  return invoke("connect_mysql", { params, kind });
+  return invoke("connect_mysql", { params, kind, savedName });
 }
 
 /** Parameters for connecting to a MongoDB server. */
@@ -155,12 +161,14 @@ export interface MongoConnectParams extends ConnGuard {
   ssh?: SshConnectParams;
 }
 
-/** Connect to a MongoDB server and register the connection. */
+/** Connect to a MongoDB server and register the connection. `savedName`:
+ *  the naming hint, as for `connectPostgres`. */
 export async function connectMongo(
   params: MongoConnectParams,
+  savedName?: string,
 ): Promise<ConnectionInfo> {
   if (WEB) return webOpen("mongodb", params);
-  return invoke("connect_mongodb", { params });
+  return invoke("connect_mongodb", { params, savedName });
 }
 
 /** Web build: send the details to the server once and get a connection back.

@@ -74,6 +74,15 @@ pub struct LocalConnMeta {
     /// asks for them. Older entries have no key and stay remembered.
     #[serde(default = "remembered")]
     pub remember_secret: bool,
+    /// How much of this connection the AI assistant may send (spec 0026).
+    /// Unset follows the label. Only `ai_access_set` changes it; an edit
+    /// through the form carries it over, since the form never sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_access: Option<crate::ai::settings::AiAccess>,
+    /// The uuid of this connection's agent workspace folder (spec 0027),
+    /// set on its first agent session. Kept through a rename.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_workspace: Option<String>,
     /// Read only flag and environment label (spec 0007). A connection saved
     /// before this existed has none of the four keys and loads as not read
     /// only, no label.
@@ -191,6 +200,8 @@ pub(super) fn meta_from_input(input: &LocalConnInput) -> Result<LocalConnMeta, S
         ssh_host_key_fingerprint: input.ssh_host_key_fingerprint.clone(),
         source_path: input.source_path.clone(),
         remember_secret: input.remember_secret,
+        ai_access: None,
+        ai_workspace: None,
         guard,
     })
 }
@@ -208,8 +219,23 @@ mod tests {
 
     #[test]
     fn older_entries_stay_remembered() {
-        let raw = r#"{"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"}"#;
+        let raw =
+            r#"{"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"}"#;
         let meta: LocalConnMeta = serde_json::from_str(raw).unwrap();
         assert!(meta.remember_secret);
+    }
+
+    #[test]
+    fn ai_access_is_unset_on_older_entries_and_round_trips() {
+        use crate::ai::settings::AiAccess;
+        let raw =
+            r#"{"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"}"#;
+        let mut meta: LocalConnMeta = serde_json::from_str(raw).unwrap();
+        assert_eq!(meta.ai_access, None);
+        assert!(!serde_json::to_string(&meta).unwrap().contains("ai_access"));
+        meta.ai_access = Some(AiAccess::Off);
+        let back: LocalConnMeta =
+            serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
+        assert_eq!(back.ai_access, Some(AiAccess::Off));
     }
 }

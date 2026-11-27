@@ -39,7 +39,8 @@ impl<R: Runtime> FileMenuItems<R> {
         // NoSQL console only makes sense against a MongoDB connection — an
         // extra gate on top of `has_connection`, matching the same check the
         // custom Windows/Linux title bar and command palette already apply.
-        self.new_mongo_console.set_enabled(has_connection && is_no_sql)?;
+        self.new_mongo_console
+            .set_enabled(has_connection && is_no_sql)?;
         self.open_file.set_enabled(has_connection)?;
         Ok(())
     }
@@ -80,7 +81,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, FileMenu
 
     // Disabled by default — nothing's open until the frontend's first
     // `set_menu_context(true)` call once a connection is active.
-    let new_sql = MenuItem::with_id(app, "file.new_sql", "New SQL Editor", false, Some("CmdOrCtrl+T"))?;
+    let new_sql = MenuItem::with_id(
+        app,
+        "file.new_sql",
+        "New SQL Editor",
+        false,
+        Some("CmdOrCtrl+T"),
+    )?;
     let new_table = MenuItem::with_id(app, "file.new_table", "New Table", false, None::<&str>)?;
     let new_mongo_console = MenuItem::with_id(
         app,
@@ -89,7 +96,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, FileMenu
         false,
         None::<&str>,
     )?;
-    let open_file = MenuItem::with_id(app, "file.open_file", "Open File…", false, Some("CmdOrCtrl+O"))?;
+    let open_file = MenuItem::with_id(
+        app,
+        "file.open_file",
+        "Open File…",
+        false,
+        Some("CmdOrCtrl+O"),
+    )?;
 
     let file_menu = Submenu::with_id_and_items(
         app,
@@ -137,12 +150,30 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<(Menu<R>, FileMenu
             // `leftPanelOpen`/`toggleLeftPanelOpen` in the store), so
             // "Toggle Sidebar" and "Toggle Activity Panel" would just be two
             // names for the exact same action.
-            &MenuItem::with_id(app, "view.toggle_left_panel", "Toggle Sidebar", true, None::<&str>)?,
-            &MenuItem::with_id(app, "view.toggle_json", "Toggle Bottom Panel", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "view.toggle_left_panel",
+                "Toggle Sidebar",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "view.toggle_json",
+                "Toggle Bottom Panel",
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
             // No accelerator — Cmd/Ctrl+P and Cmd/Ctrl+Shift+P already open
             // this in-app (see command-palette.tsx's own useShortcuts).
-            &MenuItem::with_id(app, "view.command_palette", "Command Palette", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "view.command_palette",
+                "Command Palette",
+                true,
+                None::<&str>,
+            )?,
             // Handled entirely in Rust (see `toggle_devtools` in lib.rs), NOT
             // forwarded to the frontend: the whole point is diagnosing a
             // blank window, where the JS that would receive the event may

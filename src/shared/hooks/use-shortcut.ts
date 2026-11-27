@@ -29,9 +29,18 @@ export interface UseShortcutsOptions {
   capture?: boolean;
 }
 
+/** The key a shortcut names. With Alt held, macOS turns a letter into
+ *  another character (Option+B is "∫"), so a letter is read from the
+ *  physical key instead. */
+export function shortcutKey(e: KeyboardEvent): string {
+  if (e.altKey && /^Key[A-Z]$/.test(e.code))
+    return e.code.slice(3).toLowerCase();
+  return e.key;
+}
+
 function matches(e: KeyboardEvent, s: Shortcut): boolean {
   return (
-    e.key.toLowerCase() === s.key.toLowerCase() &&
+    shortcutKey(e).toLowerCase() === s.key.toLowerCase() &&
     !!s.mod === (e.metaKey || e.ctrlKey) &&
     !!s.shift === e.shiftKey &&
     !!s.alt === e.altKey

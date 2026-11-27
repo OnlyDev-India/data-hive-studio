@@ -19,9 +19,13 @@ export async function reopenRecent(conn: ConnectionInfo) {
     // Reopen with the lock it had: a read only file must never come back
     // writable just because the app restarted or the connection dropped.
     const guard = connGuardOf(conn);
-    const fresh =
-      Object.keys(guard).length > 0
-        ? await openDatabasePath(conn.source_path, guard)
+    const locked = Object.keys(guard).length > 0 ? guard : undefined;
+    // The name it was opened under, as Rust's naming hint (spec 0030).
+    const name = useStudioStore.getState().recentParams[conn.id]?.name;
+    const fresh = name
+      ? await openDatabasePath(conn.source_path, locked, name)
+      : locked
+        ? await openDatabasePath(conn.source_path, locked)
         : await openDatabasePath(conn.source_path);
     useStudioStore.getState().openConn(fresh);
   } catch {

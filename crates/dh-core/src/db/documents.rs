@@ -88,6 +88,19 @@ pub async fn run_mongo(
     script: &str,
     run_id: Option<&str>,
 ) -> DbResult<MongoRunResult> {
+    run_mongo_as(conn_id, db, collection, script, run_id, "user").await
+}
+
+/// [`run_mongo`], logged under `origin` (`"assistant"` for a write the
+/// assistant proposed and you approved, spec 0026).
+pub async fn run_mongo_as(
+    conn_id: &str,
+    db: &str,
+    collection: Option<&str>,
+    script: &str,
+    run_id: Option<&str>,
+    origin: &str,
+) -> DbResult<MongoRunResult> {
     let t = std::time::Instant::now();
     let run = run_id.map(|id| runs::register(conn_id, id));
     let run_ref = run.as_ref();
@@ -99,7 +112,7 @@ pub async fn run_mongo(
         r.finish().await;
     }
     if let Err(DbError::Cancelled) = &res {
-        crate::activity::log_stmt_err(conn_id, "mongo", script, t, &DbError::Cancelled);
+        crate::activity::log_stmt_err_origin(conn_id, "mongo", script, t, &DbError::Cancelled, origin);
         return Ok(MongoRunResult {
             command: script.trim().to_string(),
             cancelled: true,
@@ -110,13 +123,13 @@ pub async fn run_mongo(
     }
     match &res {
         Ok(r) if r.error.is_none() => {
-            crate::activity::log_stmt_ok(conn_id, "mongo", script, t, activity_rows_mongo(r))
+            crate::activity::log_stmt_ok_origin(conn_id, "mongo", script, t, activity_rows_mongo(r), origin)
         }
         Ok(r) => {
             let err = DbError::InvalidOperation(r.error.clone().unwrap_or_default());
-            crate::activity::log_stmt_err(conn_id, "mongo", script, t, &err)
+            crate::activity::log_stmt_err_origin(conn_id, "mongo", script, t, &err, origin)
         }
-        Err(e) => crate::activity::log_stmt_err(conn_id, "mongo", script, t, e),
+        Err(e) => crate::activity::log_stmt_err_origin(conn_id, "mongo", script, t, e, origin),
     }
     res
 }

@@ -33,6 +33,7 @@ import {
   useEditorTheme,
 } from "@/shared/theme/codemirror-theme";
 import { useStudioStore } from "@/shared/store";
+import { inlineSuggestion, setSuggestion } from "./inline-suggestion";
 import { cn, statementRanges, type SplitDialect } from "@/shared/lib/utils";
 import {
   useAppShortcut,
@@ -51,6 +52,7 @@ import {
 import { DelimitedListDialog } from "./delimited-list-dialog";
 import { EditorContextMenu } from "./editor-context-menu";
 import { EditorSearchBar } from "./editor-search-bar";
+import { EditorAskBar } from "./editor-ask-bar";
 import { getTooltipRoot } from "./tooltip-root";
 import {
   schemaCompletions,
@@ -123,7 +125,11 @@ export interface QueryEditorHandle {
   ) => void;
   /** Opens the Save to library dialog on the selection, or the whole text
    *  when nothing is selected. Does nothing when that text is blank. */
-  openSaveToLibrary: () => void;
+  openSaveToLibrary: () => void; /** The editor's current text, read from CodeMirror at call time. */
+  getText: () => string;
+  /** Shows the assistant's proposed editor text as an inline diff (spec
+   *  0026 AC-6); the text only changes as you accept chunks. */
+  proposeText: (text: string, note: string) => void;
 }
 
 // One stable source per language (completion sources are tracked by
@@ -277,6 +283,13 @@ interface QueryEditorProps {
   disableContextMenu?: boolean;
   /** Binds `editor.saveToLibrary` while this editor has focus. */
   saveToLibrary?: boolean;
+  /** The app wide assistant's editor actions (spec 0029 AC-32): Cmd+K
+   *  opens a request bar, the context menu offers Explain with AI. Each
+   *  returns why it could not go, or null. Omitted = no assistant. */
+  assistant?: {
+    ask: (request: string) => string | null;
+    explain: () => string | null;
+  };
 }
 
 /** MySQL and MariaDB split scripts by MySQL's own rules (spec 0025 AC-10). */
@@ -323,6 +336,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
       disableEnter = false,
       disableContextMenu = false,
       saveToLibrary = false,
+      assistant,
     },
     ref,
   ) {
@@ -562,6 +576,33 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
       [saveToLibraryBinding, openSaveToLibrary],
     );
 
+    // Cmd+K while this editor has focus opens the ask bar (spec 0029 AC-32).
+    const [askOpen, setAskOpen] = useState(false);
+    // Why Explain with AI could not go, shown briefly over the editor.
+    const [aiNotice, setAiNotice] = useState<string | null>(null);
+    useEffect(() => {
+      if (!aiNotice) return;
+      const t = setTimeout(() => setAiNotice(null), 3000);
+      return () => clearTimeout(t);
+    }, [aiNotice]);
+    const hasAssistant = !!assistant;
+    const askBinding = useAppShortcut("editor.askAssistant");
+    const askKeymap = useMemo(
+      () =>
+        Prec.highest(
+          keymap.of([
+            {
+              key: toCodeMirrorKey(askBinding),
+              run: () => {
+                setAskOpen(true);
+                return true;
+              },
+            },
+          ]),
+        ),
+      [askBinding],
+    );
+
     const delimitedListSettings = useStudioStore(
       (s) => s.delimitedListSettings,
     );
@@ -587,6 +628,12 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
     );
 
     useImperativeHandle(ref, () => ({
+      getText: () => cmsRef.current?.view?.state.doc.toString() ?? "",
+      proposeText: (text: string, note: string) => {
+        const view = cmsRef.current?.view;
+        if (!view || readOnly) return;
+        view.dispatch({ effects: setSuggestion.of({ text, note }) });
+      },
       getSelectionText: () => {
         const view = cmsRef.current?.view;
         if (!view) return "";
@@ -746,6 +793,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
           EditorState.languageData.of(() => [{ autocomplete: mongoSource }]),
           ...(readOnly ? [] : [mongoLibrarySource]),
           ...(saveToLibrary ? [saveToLibraryKeymap] : []),
+          ...(hasAssistant && !readOnly ? [askKeymap] : []),
           // Dismiss the completion popup when the user types space.
           completionDismissKeymap,
           // Manually-pushed inline error markers (see `setErrors`) plus
@@ -779,7 +827,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
           ...(readOnly || !frameLayer ? [] : [statementFrameLayer()]),
           ...(disableWrapping ? [] : [EditorView.lineWrapping]),
           ...(disableEnter ? [disableEnterKeymap] : []),
-          ...(readOnly ? [] : [textCommandsKeymap]),
+          ...(readOnly ? [] : [textCommandsKeymap, inlineSuggestion]),
         ];
       }
       const completions: Completion[] = (tables ?? []).map((t) => ({
@@ -800,6 +848,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
         EditorState.languageData.of(() => [{ autocomplete: schemaSource }]),
         ...(readOnly ? [] : [sqlLibrarySource]),
         ...(saveToLibrary ? [saveToLibraryKeymap] : []),
+        ...(hasAssistant && !readOnly ? [askKeymap] : []),
         // Dismiss the completion popup when the user types space.
         completionDismissKeymap,
         // Manually-pushed inline error markers (see `setErrors`) plus
@@ -838,7 +887,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
           : [statementFrameLayer(splitOf(sqlDialect))]),
         ...(disableWrapping ? [] : [EditorView.lineWrapping]),
         ...(disableEnter ? [disableEnterKeymap] : []),
-        ...(readOnly ? [] : [textCommandsKeymap]),
+        ...(readOnly ? [] : [textCommandsKeymap, inlineSuggestion]),
       ];
     }, [
       tables,
@@ -865,6 +914,8 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
       keywordCase,
       saveToLibrary,
       saveToLibraryKeymap,
+      hasAssistant,
+      askKeymap,
     ]);
 
     return (
@@ -889,6 +940,15 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
           searchBinding={searchBinding}
           onOpenSearch={() => setSearchOpen(true)}
           disabled={disableContextMenu}
+          {...(assistant && !readOnly
+            ? {
+                assistant: {
+                  askBinding,
+                  onAsk: () => setAskOpen(true),
+                  onExplain: () => setAiNotice(assistant.explain()),
+                },
+              }
+            : {})}
         >
           <div
             className={cn("relative min-h-0 w-full overflow-hidden", className)}
@@ -918,6 +978,22 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
               onOpenChange={setSearchOpen}
               getView={() => cmsRef.current?.view ?? null}
             />
+            {assistant && (
+              <EditorAskBar
+                open={askOpen}
+                onOpenChange={setAskOpen}
+                onAsk={assistant.ask}
+                onDone={() => cmsRef.current?.view?.focus()}
+              />
+            )}
+            {aiNotice && (
+              <p
+                role="status"
+                className="bg-popover text-caption text-muted-foreground rounded-control absolute top-2 right-2 z-30 border px-2 py-1 shadow-md"
+              >
+                {aiNotice}
+              </p>
+            )}
           </div>
         </EditorContextMenu>
         <Dialog

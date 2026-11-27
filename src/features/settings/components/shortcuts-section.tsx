@@ -9,6 +9,7 @@ import {
   type ShortcutBinding,
 } from "@/shared/hooks/shortcut-registry";
 import { Kbd, KbdGroup } from "@/shared/components/ui/kbd";
+import { shortcutKey } from "@/shared/hooks/use-shortcut";
 
 /** Modifier keys pressed alone (still composing a combo) never count as a
  *  capture on their own — only a real key finishes recording. */
@@ -17,7 +18,7 @@ const PURE_MODIFIERS = new Set(["Control", "Meta", "Shift", "Alt"]);
 function eventToBinding(e: KeyboardEvent): ShortcutBinding | null {
   if (PURE_MODIFIERS.has(e.key)) return null;
   return {
-    key: e.key,
+    key: shortcutKey(e),
     mod: e.metaKey || e.ctrlKey,
     shift: e.shiftKey,
     alt: e.altKey,

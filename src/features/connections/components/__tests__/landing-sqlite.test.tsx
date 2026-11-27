@@ -192,10 +192,16 @@ describe("Landing, SQLite", () => {
 describe("connectSaved, SQLite", () => {
   it("opens a saved file directly, keeping its read only flag", async () => {
     await connectSaved("sqlite", { ...saved_file, read_only: true });
-    expect(openDatabasePath).toHaveBeenCalledWith("/d/app.db", {
-      read_only: true,
-    });
+    expect(openDatabasePath).toHaveBeenCalledWith(
+      "/d/app.db",
+      { read_only: true },
+      "Orders",
+    );
     await connectSaved("sqlite", saved_file);
-    expect(openDatabasePath.mock.calls[1]).toEqual(["/d/app.db"]);
+    expect(openDatabasePath.mock.calls[1]).toEqual([
+      "/d/app.db",
+      undefined,
+      "Orders",
+    ]);
   });
 });

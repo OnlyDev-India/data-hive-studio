@@ -5,6 +5,7 @@ import {
   Loader2,
   Minus,
   RefreshCw,
+  Sparkles,
   Square,
   SquareStack,
   X,
@@ -43,6 +44,8 @@ import {
 } from "./edit-actions";
 import { handleMenuAction } from "./native-menu";
 import { DBIcons } from "@/shared/components/icons/types";
+import { useAppShortcut } from "@/shared/hooks/use-shortcut";
+import { formatBinding } from "@/shared/hooks/shortcut-registry";
 
 const IS_MAC =
   typeof navigator !== "undefined" && /mac/i.test(navigator.userAgent);
@@ -119,6 +122,28 @@ function BottomPanelToggleButton({ className }: { className?: string }) {
       onClick={() => toggleBottomPanel()}
     >
       <PanelBottomIcon className="size-4" isOpen={bottomPanelOpen} />
+    </button>
+  );
+}
+
+/** Opens and closes the app wide assistant panel (spec 0029 AC-1). */
+function AssistantToggleButton({ className }: { className?: string }) {
+  const open = useStudioStore((s) => s.assistantOpen);
+  const toggle = useStudioStore((s) => s.toggleAssistant);
+  const keys = formatBinding(useAppShortcut("app.toggleAssistant")).join(
+    IS_MAC ? "" : "+",
+  );
+  const label = open ? "Hide the assistant" : "Show the assistant";
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={open}
+      title={`${label} (${keys})`}
+      className={cn(className, open && "text-foreground bg-muted")}
+      onClick={() => toggle()}
+    >
+      <Sparkles className="size-4" />
     </button>
   );
 }
@@ -329,19 +354,20 @@ function ConnectionSwitcher() {
  *  render natively on top of it (`titleBarStyle: "overlay"`), nothing of
  *  ours goes there. Section 3 (right) is given the SAME width so section 2
  *  (the title) sits at the bar's true center, not just centered in
- *  whatever space happens to be left over. Sized for 3 buttons (was `w-20`/
- *  2 buttons before the update badge) — fixed regardless of whether the
+ *  whatever space happens to be left over. Sized for 4 buttons (was `w-24`/
+ *  3 buttons before the assistant toggle) — fixed regardless of whether the
  *  badge is currently showing, so the title doesn't visibly re-center the
  *  moment a background update check finds something. */
 function MacTitleBar() {
   return (
     <div className="flex h-8 shrink-0 items-stretch border-b select-none">
-      <div data-tauri-drag-region className="w-24 shrink-0" />
+      <div data-tauri-drag-region className="w-32 shrink-0" />
       <ConnectionSwitcher />
-      <div className="flex w-24 shrink-0 items-center justify-center gap-1">
+      <div className="flex w-32 shrink-0 items-center justify-center gap-1">
         <UpdateBadgeButton className="hover:bg-muted flex size-7 items-center justify-center rounded" />
         <LeftPanelToggleButton className="hover:bg-muted flex size-7 items-center justify-center rounded" />
         <BottomPanelToggleButton className="hover:bg-muted flex size-7 items-center justify-center rounded" />
+        <AssistantToggleButton className="hover:bg-muted flex size-7 items-center justify-center rounded" />
       </div>
     </div>
   );
@@ -462,6 +488,7 @@ function WindowsLinuxTitleBar() {
         <UpdateBadgeButton className="hover:bg-muted flex w-11 items-center justify-center" />
         <LeftPanelToggleButton className="hover:bg-muted flex w-11 items-center justify-center" />
         <BottomPanelToggleButton className="hover:bg-muted flex w-11 items-center justify-center" />
+        <AssistantToggleButton className="hover:bg-muted flex w-11 items-center justify-center" />
         <button
           type="button"
           aria-label="Minimize"

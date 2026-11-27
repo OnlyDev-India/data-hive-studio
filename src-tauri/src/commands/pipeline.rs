@@ -1,6 +1,6 @@
 use crate::api::{
-    ComposedPipeline, GridFilterCond, MongoRunResult, ParsedPipeline, PipelinePreviewRequest, PipelineRunRequest, PipelineSpec,
-    PreviewChunk, PreviewSummary, QueryChunk,
+    ComposedPipeline, GridFilterCond, MongoRunResult, ParsedPipeline, PipelinePreviewRequest,
+    PipelineRunRequest, PipelineSpec, PreviewChunk, PreviewSummary, QueryChunk,
 };
 
 use super::to_err;

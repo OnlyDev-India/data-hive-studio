@@ -24,6 +24,7 @@ import { DEFAULT_PALETTE_KEYWORDS } from "./types";
 import { DEFAULT_DELIMITED_LIST_SETTINGS } from "@/shared/components/query-editor/delimited-list";
 import type { SavedConnParams, StudioStore, WorkspaceTabs } from "./types";
 import { tabKey } from "./tab-utils";
+import { ASSISTANT_WIDTH, clampAssistantWidth } from "./assistant-chat";
 import { workspaceActions } from "./workspace";
 import { tableDialogActions } from "./table-dialogs";
 import { libraryActions } from "./library";
@@ -267,6 +268,17 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
         setSidebarWidth(px) {
           set({ sidebarWidth: px });
         },
+        assistantOpen: false,
+        assistantWidth: ASSISTANT_WIDTH.default,
+        setAssistantOpen(open) {
+          set({ assistantOpen: open });
+        },
+        toggleAssistant() {
+          set((s) => ({ assistantOpen: !s.assistantOpen }));
+        },
+        setAssistantWidth(px) {
+          set({ assistantWidth: clampAssistantWidth(px) });
+        },
         /** Force the panel open showing `mode` — used where the intent is
          *  unconditionally "show me this", not "toggle this" (command
          *  palette entries, navigating into a fresh view). */
@@ -371,6 +383,16 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
           set((s) => ({ seedFilePaths: { ...s.seedFilePaths, [key]: path } }));
         },
         sqlTargets: {},
+        runOnOpen: {},
+        takeRunOnOpen(key) {
+          if (!get().runOnOpen[key]) return false;
+          set((s) => {
+            const runOnOpen = { ...s.runOnOpen };
+            delete runOnOpen[key];
+            return { runOnOpen };
+          });
+          return true;
+        },
         newTableTargets: {},
 
         recentParams: (() => {
@@ -620,6 +642,9 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
               ...currentState.paletteKeywords,
               ...persisted.paletteKeywords,
             },
+            assistantWidth: clampAssistantWidth(
+              persisted.assistantWidth ?? ASSISTANT_WIDTH.default,
+            ),
           };
         },
         // Only the recent list and sidebar chrome survive restarts (open
@@ -631,6 +656,8 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
           leftPanelOpen: s.leftPanelOpen,
           leftPanelMode: s.leftPanelMode,
           sidebarWidth: s.sidebarWidth,
+          assistantOpen: s.assistantOpen,
+          assistantWidth: s.assistantWidth,
           paletteKeywords: s.paletteKeywords,
           shortcutOverrides: s.shortcutOverrides,
           editorFontSize: s.editorFontSize,
