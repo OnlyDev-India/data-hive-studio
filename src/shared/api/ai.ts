@@ -30,9 +30,6 @@ export interface AiSettings {
   max_tool_calls: number;
   read_timeout_secs: number;
   providers: AiProviderConfig[];
-  /** The view each installed agent opens in, by provider id. Missing
-   *  means chat. Rust keeps it on save; `aiViewSet` changes it. */
-  agent_views?: Record<string, AiAgentView>;
   /** The view moves to what the agent opens (spec 0029 AC-11). */
   follow_agent: boolean;
 }
@@ -55,9 +52,6 @@ export interface AiReadPreview {
   truncated: boolean;
   elapsed_ms: number;
 }
-/** Where an installed agent is: the first start also downloads its adapter. */
-export type AiAgentState = "starting" | "ready" | "needs_auth";
-
 /** A sign in method an installed agent offers (AC-17). */
 export interface AiAuthMethod {
   id: string;
@@ -77,60 +71,6 @@ export interface AiDetectedAgent {
   note: string | null;
   /** The terminal command that signs it in. */
   sign_in: string;
-}
-
-export type AiDoneReason = "finished" | "stopped" | "limit" | "error";
-
-/** An installed agent's chat view or its raw terminal (spec 0027). */
-export type AiAgentView = "chat" | "terminal";
-
-/** What the header and chat can offer for an agent, from its profile. */
-export interface AiAgentProfile {
-  /** A log reader exists, so the chat view can show. */
-  chat: boolean;
-  models: string[];
-  /** `/model <name>` works; otherwise a pick opens the agent's picker. */
-  model_arg: boolean;
-  model_picker: boolean;
-  /** As the agent's log names them, in the order the mode key cycles. */
-  modes: string[];
-  mode_opens_screen: boolean;
-  has_mode: boolean;
-  /** Allow and Deny can answer a permission prompt. */
-  answers: boolean;
-}
-
-export type AiWaitingKind = "permission" | "question" | "maybe";
-export type AiAgentToolStatus = "running" | "ok" | "failed";
-
-/** One chat item parsed from the agent's own session log. */
-export type AiChatItem =
-  | { kind: "user"; text: string }
-  | { kind: "reply"; text: string }
-  | {
-      kind: "agent_tool";
-      id: string;
-      name: string;
-      summary: string;
-      status: AiAgentToolStatus;
-    }
-  | { kind: "notice"; text: string };
-
-export type AiAgentAction =
-  | { type: "set_model"; name: string }
-  | { type: "cycle_mode" }
-  | { type: "slash"; command: string }
-  | { type: "allow" }
-  | { type: "deny" }
-  | { type: "interrupt" }
-  | { type: "clear" };
-
-/** A slash menu entry: a built in, or yours found on disk. */
-export interface AiAgentCommand {
-  name: string;
-  description: string;
-  source: "builtin" | "user" | "workspace";
-  opens_screen: boolean;
 }
 
 export type AiEvent =
@@ -168,9 +108,6 @@ export type AiEvent =
       error?: string;
     }
   | { type: "editor_suggestion"; text: string; note: string }
-  | { type: "usage"; input_tokens: number; output_tokens: number }
-  | { type: "error"; kind: string; message: string; stderr_tail?: string }
-  | { type: "agent_state"; state: AiAgentState }
   /** On the app wide chat `methods` is empty and `agent` and `reason`
    *  say who and why (spec 0029 AC-28). */
   | {
@@ -180,22 +117,12 @@ export type AiEvent =
       agent?: string;
       reason?: string;
     }
-  /** Terminal output from an installed agent (spec 0027), base64. */
-  | { type: "pty_output"; data: string }
   /** The agent's CLI exited on its own. */
   | { type: "exited"; code: number | null; tail: string; can_resume: boolean }
   /** The agent's own id for the chat: Resume and Retry continue it. */
   | { type: "agent_session"; id: string }
   /** A chat picked from History, before it resumes. */
   | { type: "history_loaded"; items: AiHistoryItem[] }
-  | { type: "agent_profile"; profile: AiAgentProfile }
-  /** The agent's session log was found; a new id is a new conversation. */
-  | { type: "log_attached"; agent_session_id: string }
-  | { type: "chat_item"; item: AiChatItem }
-  | { type: "agent_status"; model?: string; mode?: string; busy: boolean }
-  | { type: "waiting"; kind: AiWaitingKind; text: string }
-  | { type: "waiting_cleared" }
-  | { type: "done"; reason: AiDoneReason }
   // The app wide chat (spec 0029).
   | {
       type: "ready";
@@ -343,16 +270,6 @@ export interface AiAppStateIn {
     }[];
     active_tab: string | null;
   }[];
-}
-
-export type AiMode = "generate" | "explain" | "fix" | "task" | "chat";
-
-export interface AiSendRequest {
-  mode: AiMode;
-  text: string;
-  editor_text?: string;
-  selection?: string;
-  last_error?: string;
 }
 
 /** The default model for a new Anthropic provider (kept in step with
@@ -556,40 +473,6 @@ export async function aiAccessList(): Promise<AiAccessList> {
   return invoke("ai_access_list");
 }
 
-export async function aiSessionStart(args: {
-  connId: string;
-  database?: string;
-  schema?: string;
-  providerId?: string;
-  sourceTabId: string;
-  /** The fitted terminal size, for an installed agent. */
-  cols?: number;
-  rows?: number;
-  onEvent: (event: AiEvent) => void;
-}): Promise<string> {
-  serverUnsupported();
-  const onEvent = new Channel<AiEvent>();
-  onEvent.onmessage = args.onEvent;
-  return invoke("ai_session_start", {
-    connId: args.connId,
-    database: args.database ?? null,
-    schema: args.schema ?? null,
-    providerId: args.providerId ?? null,
-    sourceTabId: args.sourceTabId,
-    cols: args.cols ?? null,
-    rows: args.rows ?? null,
-    onEvent,
-  });
-}
-
-export async function aiSend(
-  sessionId: string,
-  request: AiSendRequest,
-): Promise<void> {
-  serverUnsupported();
-  return invoke("ai_send", { sessionId, request });
-}
-
 /** Your answer to a write card. `text` is the statement after bind values,
  *  once the run gate passed; Rust runs it on the normal path. */
 export async function aiWriteResolve(
@@ -612,67 +495,6 @@ export async function aiWriteResolve(
 export async function aiDetectAgents(): Promise<AiDetectedAgent[]> {
   serverUnsupported();
   return invoke("ai_detect_agents");
-}
-
-/** Signs an installed agent in with one of its methods, or tries again
- *  (no method) after you signed in from a terminal. */
-export async function aiAuthenticate(
-  sessionId: string,
-  methodId?: string,
-): Promise<void> {
-  serverUnsupported();
-  return invoke("ai_authenticate", { sessionId, methodId: methodId ?? null });
-}
-
-/** Keys typed in an installed agent's terminal view. */
-export async function aiPtyInput(
-  sessionId: string,
-  data: string,
-): Promise<void> {
-  serverUnsupported();
-  return invoke("ai_pty_input", { sessionId, data });
-}
-
-export async function aiPtyResize(
-  sessionId: string,
-  cols: number,
-  rows: number,
-): Promise<void> {
-  serverUnsupported();
-  return invoke("ai_pty_resize", { sessionId, cols, rows });
-}
-
-/** The terminal output Rust kept (up to 2 MB), base64, for a view that
- *  mounts after the agent started. */
-export async function aiPtySnapshot(sessionId: string): Promise<string> {
-  serverUnsupported();
-  return invoke("ai_pty_snapshot", { sessionId });
-}
-
-/** A header or waiting card action on an installed agent. `opens_screen`
- *  says the CLI drew one of its own screens: show the terminal. */
-export async function aiAgentAction(
-  sessionId: string,
-  action: AiAgentAction,
-): Promise<{ opens_screen: boolean }> {
-  serverUnsupported();
-  return invoke("ai_agent_action", { sessionId, action });
-}
-
-export async function aiAgentCommands(
-  sessionId: string,
-): Promise<AiAgentCommand[]> {
-  serverUnsupported();
-  return invoke("ai_agent_commands", { sessionId });
-}
-
-/** Remembers the view an installed agent opens in. */
-export async function aiViewSet(
-  providerId: string,
-  view: AiAgentView,
-): Promise<void> {
-  serverUnsupported();
-  return invoke("ai_view_set", { providerId, view });
 }
 
 export async function aiStop(sessionId: string): Promise<void> {

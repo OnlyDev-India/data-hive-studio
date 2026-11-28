@@ -7,8 +7,11 @@
 use super::app_state::{self, Picture, Visible};
 use super::tools::check_access;
 use super::ChatSession;
-use crate::ai::summary::BUDGET_CHARS;
 use serde::{Deserialize, Serialize};
+
+/// The schema the app state block may carry: about 8,000 tokens at four
+/// characters a token.
+const BUDGET_CHARS: usize = 8_000 * 4;
 
 /// What a message asks for. Every mode but `chat` carries an editor tab.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -63,10 +63,6 @@ import { EditorRunToolbar } from "./editor-run-toolbar";
 import { useAssistantBridge } from "../lib/use-assistant-bridge";
 import { useAgentTab, type AgentRunner } from "../lib/use-agent-tab";
 import type { AgentRunRequest } from "@/shared/components/query-editor/agent-runs";
-import {
-  AssistantSlot,
-  assistantAvailable,
-} from "@/shared/components/assistant-slot";
 import { FileBreadcrumb, useEditorScrolled } from "./file-breadcrumb";
 import type { ConfirmItem } from "@/shared/components/write-confirm-dialog";
 import { useWriteConfirm } from "@/shared/hooks/use-write-confirm";
@@ -491,7 +487,7 @@ function SqlEditorBody({
     () => useStudioStore.getState().sqlSeeds[tab_key] ?? "",
   );
   const editorRef = useRef<QueryEditorHandle>(null);
-  const assistant = useAssistantBridge(tab_key, editorRef);
+  useAssistantBridge(tab_key, editorRef);
   const { ranges: error_ranges, sync: sync_errors } = useErrorRanges(editorRef);
   // Drives the run-target button wording ("Run selection" vs. "Run query"
   // at the cursor) — see QueryEditorProps.onSelectionChange.
@@ -534,12 +530,6 @@ function SqlEditorBody({
     ? (conn?.server?.flavor ?? conn?.kind)
     : undefined;
   const supports_multi_db = conn?.kind !== "sqlite";
-  // The assistant writes in the connection's own language, so a Mongo
-  // connection gets it in the shell console, not in this SQL tab.
-  const assistant_enabled =
-    assistantAvailable() &&
-    conn?.kind !== "mongodb" &&
-    conn?.kind !== "documentdb";
   const recent_params = useStudioStore((s) => s.recentParams[conn_id]);
   const own_database = recent_params?.database ?? conn?.name ?? "";
   // Set when the tab was opened for a database and schema (the query
@@ -1428,8 +1418,6 @@ function SqlEditorBody({
         on_save={() => void save_sql()}
         on_open={() => void open_sql_file()}
         on_save_to_library={() => editorRef.current?.openSaveToLibrary()}
-        on_assistant={assistant_enabled ? assistant.togglePanel : undefined}
-        assistant_open={assistant.panelOpen}
       />
       {file_path && (
         <FileBreadcrumb path={file_path} scrolled={editor_scroll.scrolled} />
@@ -1612,15 +1600,6 @@ function SqlEditorBody({
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
-      {assistant_enabled && (
-        <AssistantSlot
-          tabKey={tab_key}
-          connId={conn_id}
-          database={target_database}
-          schema={run_schema}
-          getEditorContext={assistant.getEditorContext}
-        />
-      )}
     </div>
   );
 }
@@ -1905,7 +1884,7 @@ function MongoEditorBody({
     () => useStudioStore.getState().sqlSeeds[tab_key] ?? DEFAULT_SCRIPT,
   );
   const editorRef = useRef<QueryEditorHandle>(null);
-  const assistant = useAssistantBridge(tab_key, editorRef);
+  useAssistantBridge(tab_key, editorRef);
   const { ranges: error_ranges, sync: sync_errors } = useErrorRanges(editorRef);
   // Drives the action bar's run-target button wording ("Run selection" vs.
   // "Run query" at the cursor) — see QueryEditorProps.onSelectionChange.
@@ -2503,8 +2482,6 @@ function MongoEditorBody({
         on_save={() => void save_script()}
         on_open={() => void open_script_file()}
         on_save_to_library={() => editorRef.current?.openSaveToLibrary()}
-        on_assistant={assistantAvailable() ? assistant.togglePanel : undefined}
-        assistant_open={assistant.panelOpen}
       />
       {file_path && (
         <FileBreadcrumb path={file_path} scrolled={editor_scroll.scrolled} />
@@ -2682,12 +2659,6 @@ function MongoEditorBody({
           </div>
         </ResizablePanel>
       </ResizablePanelGroup>
-      <AssistantSlot
-        tabKey={tab_key}
-        connId={conn_id}
-        database={db}
-        getEditorContext={assistant.getEditorContext}
-      />
     </div>
   );
 }

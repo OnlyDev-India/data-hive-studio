@@ -5,7 +5,7 @@
 //! stable contract: anything unknown is skipped.
 
 use super::message::unwrap_sent;
-use crate::ai::agent::session_log::claude::{config_dir, encode};
+use crate::ai::agent::claude_home::{config_dir, encode};
 use crate::ai::detect::MCP_SERVER_NAME;
 use crate::ai::events::{HistoryEntry, HistoryItem};
 use serde_json::Value;

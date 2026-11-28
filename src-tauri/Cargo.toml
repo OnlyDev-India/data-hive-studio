@@ -50,7 +50,6 @@ rmcp = { version = "3.8.0", default-features = false, features = ["server", "tra
 axum.workspace = true
 tokio-util = { version = "0.7", features = ["compat"] }
 # Installed agents run as the real CLI in a pseudo terminal (spec 0027).
-portable-pty = "0.9"
 
 # Ends an agent's whole process tree (npx, node, the agent) by its group.
 [target.'cfg(unix)'.dependencies]

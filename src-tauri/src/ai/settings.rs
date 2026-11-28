@@ -76,13 +76,6 @@ pub struct AiSettings {
     pub max_tool_calls: u32,
     pub read_timeout_secs: u32,
     pub providers: Vec<ProviderConfig>,
-    /// The agent workspace folder of each connection that isn't saved
-    /// locally (shared or opened without saving), by stable connection key
-    /// (spec 0027). Only Rust writes it; a save from the webview keeps it.
-    pub shared_workspaces: BTreeMap<String, String>,
-    /// The view each installed agent opens in, by provider id (spec 0027
-    /// AC-10). Missing means chat. Only `ai_view_set` writes it.
-    pub agent_views: BTreeMap<String, AgentView>,
     /// Your last picks per installed agent, by provider id (spec 0029).
     /// Only Rust writes it; a save from the webview keeps it.
     pub agent_prefs: BTreeMap<String, AgentPref>,
@@ -101,13 +94,6 @@ pub struct AgentPref {
     pub model: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentView {
-    Chat,
-    Terminal,
-}
-
 impl Default for AiSettings {
     fn default() -> Self {
         Self {
@@ -118,8 +104,6 @@ impl Default for AiSettings {
             max_tool_calls: 25,
             read_timeout_secs: 30,
             providers: Vec::new(),
-            shared_workspaces: BTreeMap::new(),
-            agent_views: BTreeMap::new(),
             agent_prefs: BTreeMap::new(),
             follow_agent: true,
             history_cleared_at: BTreeMap::new(),
@@ -252,19 +236,25 @@ mod tests {
     /// spec 0030 AC-11: an old file with the retired key still loads, and
     /// the next save drops it.
     #[test]
-    fn an_old_shared_access_key_loads_and_is_dropped_on_save() {
+    fn old_retired_keys_load_and_are_dropped_on_save() {
         let dir = std::env::temp_dir().join(format!("ai-settings-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             path(&dir),
-            br#"{"enabled": true, "shared_access": {"postgres:shop": "schema_results"}}"#,
+            br#"{"enabled": true, "shared_access": {"postgres:shop": "schema_results"},
+                 "agent_views": {"p1": "terminal"}, "shared_workspaces": {"k": "id"}}"#,
         )
         .unwrap();
         let s = load(&dir);
-        assert!(s.enabled, "the file loaded rather than falling back to defaults");
+        assert!(
+            s.enabled,
+            "the file loaded rather than falling back to defaults"
+        );
         save(&dir, &s).unwrap();
         let raw = std::fs::read_to_string(path(&dir)).unwrap();
-        assert!(!raw.contains("shared_access"));
+        for key in ["shared_access", "agent_views", "shared_workspaces"] {
+            assert!(!raw.contains(key), "{key} is dropped");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

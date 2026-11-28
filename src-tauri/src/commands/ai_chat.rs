@@ -1,6 +1,6 @@
 //! The app wide chat's commands (spec 0029). Desktop only, and like every
 //! assistant command they refuse while the assistant is off (AC-2).
-//! `ai_stop` and `ai_session_end` in `ai.rs` serve both kinds of session.
+//! `ai_stop`, `ai_session_end` and `ai_write_resolve` live in `ai.rs`.
 
 use crate::ai::chat::message::Outgoing;
 use crate::ai::chat::{self, app_state, ChatSession};
@@ -45,11 +45,8 @@ pub async fn ai_chat_start(
         chat::offered(&provider)?;
     }
     use crate::ai::agent::workspace;
-    // Spec 0027's per connection folders, unless a terminal agent still
-    // runs in one.
-    if !state.has_agent_sessions() {
-        workspace::remove_per_connection(&state.dir);
-    }
+    // Spec 0027's per connection folders go on the first start (AC-5).
+    workspace::remove_per_connection(&state.dir);
     let model = settings
         .agent_prefs
         .get(&provider.id)

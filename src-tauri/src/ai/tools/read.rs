@@ -2,7 +2,7 @@
 //! whatever the connection's flag, at most 50 rows with clipped cells sent
 //! on, logged in the Activity log as the assistant's.
 
-use super::{db_err, Failure, Success, TaskLimits, ToolCtx, ToolDef, ToolHost};
+use super::{db_err, Failure, Success, TaskLimits, ToolCtx, ToolHost};
 use crate::ai::events::StepStatus;
 use crate::api::QueryChunk;
 use crate::db::{self, DbError, TIME_LIMIT_ERROR};
@@ -15,33 +15,6 @@ pub(super) const MAX_ROWS: usize = 50;
 pub(super) const MAX_CELL_CHARS: usize = 500;
 /// The Activity log origin of every agent call site.
 pub(crate) const ORIGIN: &str = "assistant";
-
-pub(super) fn def(mongo: bool) -> ToolDef {
-    ToolDef {
-        name: "run_read_query",
-        description: if mongo {
-            "Run ONE read command in the MongoDB shell syntax (find, findOne, aggregate \
-             without $out or $merge, countDocuments, distinct) on the current database and \
-             get the first 50 rows back, with cells clipped at 500 characters and the total \
-             row count. It always runs read only: a write is refused and nothing runs. Use \
-             propose_write for writes."
-        } else {
-            "Run ONE read only SQL statement (SELECT, WITH, VALUES, SHOW, EXPLAIN) on the \
-             current database and get the first 50 rows back, with cells clipped at 500 \
-             characters and the total row count. It always runs read only: a write or a \
-             script of several statements is refused and nothing runs. Use propose_write \
-             for writes."
-        },
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "statement": { "type": "string", "description": "Exactly one read statement." }
-            },
-            "required": ["statement"],
-            "additionalProperties": false
-        }),
-    }
-}
 
 /// The first rows of a read and its total, collected as it streams so a
 /// large result is never held whole.

@@ -146,7 +146,6 @@ export function StepRow({
 }) {
   const [open, setOpen] = useState(false);
   if (step.write) return <WriteCard step={step} actions={actions} />;
-  if (step.agent) return <AgentToolRow step={step} />;
   const error = errorOf(step.preview);
   const read =
     step.tool === "run_read_query" &&
@@ -211,51 +210,6 @@ export function StepRow({
           preview={read}
           onOpen={() => actions.openRead(step.statement)}
         />
-      )}
-    </div>
-  );
-}
-
-/** One of an installed agent's own tools, from its log (spec 0027 AC-6):
- *  the tool, its short input and its status. It ran in the CLI under the
- *  agent's own permission prompts, not through DH Studio. */
-function AgentToolRow({ step }: { step: AssistantStep }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-control border border-dashed">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="hover:bg-accent text-small rounded-control flex w-full items-center gap-2 px-2 py-1 text-left"
-      >
-        <ChevronRight
-          className={cn(
-            "text-muted-foreground size-3 shrink-0 transition-transform",
-            open && "rotate-90",
-          )}
-        />
-        <StatusIcon step={step} />
-        <span className="sr-only">{STATUS_LABEL[step.status]}:</span>
-        <span className="text-muted-foreground shrink-0 font-mono">
-          {step.tool}
-        </span>
-        <span className="text-foreground min-w-0 flex-1 truncate font-mono">
-          {step.statement}
-        </span>
-      </button>
-      {open && (
-        <div className="text-caption text-muted-foreground flex flex-col gap-1 border-t px-2 py-1.5">
-          <span>
-            The agent&apos;s own tool{" · "}
-            {STATUS_LABEL[step.status]}
-          </span>
-          {step.statement && (
-            <pre className="bg-muted text-foreground rounded-inset overflow-x-auto p-1.5 font-mono whitespace-pre-wrap">
-              {step.statement}
-            </pre>
-          )}
-        </div>
       )}
     </div>
   );

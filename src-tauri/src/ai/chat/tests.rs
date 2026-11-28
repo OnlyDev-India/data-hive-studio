@@ -572,9 +572,14 @@ async fn a_saved_file_keeps_its_level_when_the_webview_names_nothing() {
     let info = crate::db::open_database_path(&path, ConnGuard::default())
         .await
         .unwrap();
-    crate::db::execute_params(&info.id, None, "create table orders (id integer primary key)", &[])
-        .await
-        .unwrap();
+    crate::db::execute_params(
+        &info.id,
+        None,
+        "create table orders (id integer primary key)",
+        &[],
+    )
+    .await
+    .unwrap();
     let input: app_state::AppStateIn = serde_json::from_value(json!({
         "active_conn_id": info.id,
         "open": [{ "conn_id": info.id, "saved_name": "not-vault" }]
@@ -602,28 +607,47 @@ async fn a_saved_file_keeps_its_level_when_the_webview_names_nothing() {
     assert_eq!(picture.conns[0].saved_name.as_deref(), Some("vault"));
     assert_eq!(picture.conns[0].access, AiAccess::Schema);
     s.set_picture(picture);
-    let err = db::call(&s, "run_read_query", &json!({ "statement": "select id from orders" }))
-        .await
-        .err()
-        .unwrap();
-    assert!(err.starts_with("This connection allows schema only"), "{err}");
+    let err = db::call(
+        &s,
+        "run_read_query",
+        &json!({ "statement": "select id from orders" }),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(
+        err.starts_with("This connection allows schema only"),
+        "{err}"
+    );
 
     // A level tightened while open applies on the very next call (AC-6).
     let s = with_saved(AiAccess::SchemaResults);
-    s.set_picture(app_state::build(&input, &s.saved(), crate::ai::link::live_conn));
-    assert!(db::call(&s, "run_read_query", &json!({ "statement": "select id from orders" }))
-        .await
-        .is_ok());
+    s.set_picture(app_state::build(
+        &input,
+        &s.saved(),
+        crate::ai::link::live_conn,
+    ));
+    assert!(db::call(
+        &s,
+        "run_read_query",
+        &json!({ "statement": "select id from orders" })
+    )
+    .await
+    .is_ok());
     let mut inner = Arc::try_unwrap(s).ok().unwrap();
     let off = entry(AiAccess::Off);
     inner.saved = Arc::new(move || vec![off.clone()]);
     let s = Arc::new(inner);
     s.busy.store(true, Ordering::SeqCst);
     assert_eq!(
-        db::call(&s, "run_read_query", &json!({ "statement": "select id from orders" }))
-            .await
-            .err()
-            .unwrap(),
+        db::call(
+            &s,
+            "run_read_query",
+            &json!({ "statement": "select id from orders" })
+        )
+        .await
+        .err()
+        .unwrap(),
         "No connection named vault"
     );
 

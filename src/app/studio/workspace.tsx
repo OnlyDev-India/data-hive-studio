@@ -57,8 +57,6 @@ import {
 import { ActivityBar } from "./activity-bar";
 import { reopenByKey } from "./reopen-connection";
 import { EdgePanelSlot } from "@/shared/components/edge-panel-slot";
-import { registerAssistantPanel } from "@/shared/components/assistant-slot";
-import { isTauri } from "@/shared/lib/runtime";
 import { Landing } from "@/features/connections";
 
 // Heavy tab contents are code-split: the query console (SQL + Mongo shell,
@@ -72,18 +70,6 @@ const NewTableTab = lazy(() =>
     default: m.NewTableTab,
   })),
 );
-// The AI assistant's side panel (spec 0026) fills the query editor's slot.
-// Desktop only: the web build registers nothing, so no assistant shows.
-if (isTauri()) {
-  registerAssistantPanel(
-    lazy(() =>
-      import("@/features/assistant").then((m) => ({
-        default: m.AssistantPanel,
-      })),
-    ),
-  );
-}
-
 /** Floor on how long the sidebar's table-list "loading" state stays visible
  *  once triggered — see the reload effect below for why. */
 const MIN_TABLES_LOADING_MS = 350;

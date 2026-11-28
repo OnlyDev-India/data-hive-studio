@@ -79,10 +79,6 @@ pub struct LocalConnMeta {
     /// through the form carries it over, since the form never sends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_access: Option<crate::ai::settings::AiAccess>,
-    /// The uuid of this connection's agent workspace folder (spec 0027),
-    /// set on its first agent session. Kept through a rename.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ai_workspace: Option<String>,
     /// Read only flag and environment label (spec 0007). A connection saved
     /// before this existed has none of the four keys and loads as not read
     /// only, no label.
@@ -201,7 +197,6 @@ pub(super) fn meta_from_input(input: &LocalConnInput) -> Result<LocalConnMeta, S
         source_path: input.source_path.clone(),
         remember_secret: input.remember_secret,
         ai_access: None,
-        ai_workspace: None,
         guard,
     })
 }

@@ -15,7 +15,7 @@ use serde_json::Value;
 
 /// Where a call on `v` runs: its connection, the database and schema it
 /// names (else the connection's current ones), and its read only flag now.
-fn ctx_for(v: &Visible, access: AiAccess, input: &Value) -> Result<ToolCtx, String> {
+fn ctx_for(v: &Visible, input: &Value) -> Result<ToolCtx, String> {
     let conn_id = v.conn_id.clone().ok_or_else(|| {
         format!(
             "{} is not open. Ask the user to connect, or use open_connection.",
@@ -32,7 +32,6 @@ fn ctx_for(v: &Visible, access: AiAccess, input: &Value) -> Result<ToolCtx, Stri
             .kind
             .ok_or("DH Studio does not know this connection's engine.")?,
         conn_id,
-        access,
         read_only,
     })
 }
@@ -47,7 +46,7 @@ pub(super) async fn call(
     let picture = session.picture();
     let v = super::app_state::resolve(&picture, str_arg(input, "connection"))?;
     let access = check_access(session, v)?;
-    let ctx = ctx_for(v, access, input)?;
+    let ctx = ctx_for(v, input)?;
     match name {
         "run_read_query" if access != AiAccess::SchemaResults => {
             return Err(format!(

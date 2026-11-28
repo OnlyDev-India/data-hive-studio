@@ -1,5 +1,5 @@
-//! What a session tells the webview, over the `Channel` handed to
-//! `ai_session_start`. The panel renders the conversation from these alone.
+//! What the app wide chat tells the webview, over the `Channel` handed to
+//! `ai_chat_start`. The panel renders the conversation from these alone.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -56,22 +56,6 @@ pub enum AiEvent {
         text: String,
         note: String,
     },
-    Usage {
-        input_tokens: u64,
-        output_tokens: u64,
-    },
-    Error {
-        kind: String,
-        message: String,
-        /// The last lines an agent process wrote to stderr (AC-18).
-        #[serde(skip_serializing_if = "Option::is_none")]
-        stderr_tail: Option<String>,
-    },
-    /// Where an installed agent is: `starting` (the first start also
-    /// downloads its adapter), `ready`, or `needs_auth`.
-    AgentState {
-        state: AgentState,
-    },
     /// The agent isn't signed in (AC-17): a button per method it offers,
     /// else the terminal command that signs it in.
     /// On the app wide chat (spec 0029 AC-28) `methods` is empty and
@@ -85,11 +69,6 @@ pub enum AiEvent {
         agent: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
-    },
-    /// Terminal output from an installed agent (spec 0027), base64, batched
-    /// every 16 ms or 32 KB.
-    PtyOutput {
-        data: String,
     },
     /// The agent's CLI exited on its own: its code and last lines.
     Exited {
@@ -105,37 +84,6 @@ pub enum AiEvent {
     /// A chat picked from History, before it resumes (spec 0029 AC-29).
     HistoryLoaded {
         items: Vec<HistoryItem>,
-    },
-    /// What the header and chat can offer for this agent (spec 0027
-    /// AC-8), from its row in `profiles.rs`. Sent once at session start.
-    AgentProfile {
-        profile: ProfileView,
-    },
-    /// The agent's session log was found (AC-10). A new id on the same
-    /// session means the agent started another conversation (`/clear`).
-    LogAttached {
-        agent_session_id: String,
-    },
-    /// One item for the chat view, parsed from the agent's own log (AC-6).
-    ChatItem {
-        item: ChatItem,
-    },
-    /// The header's model and mode, and whether a turn is running.
-    AgentStatus {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        model: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        mode: Option<String>,
-        busy: bool,
-    },
-    /// The CLI waits for an answer (AC-9).
-    Waiting {
-        kind: WaitingKind,
-        text: String,
-    },
-    WaitingCleared,
-    Done {
-        reason: DoneReason,
     },
     /// The app wide chat (spec 0029): the agent takes messages now.
     Ready {
@@ -292,73 +240,6 @@ pub struct ChatUsage {
     pub cost: Option<f64>,
 }
 
-/// What the webview needs from an agent's profile row.
-#[derive(Debug, Clone, Serialize)]
-pub struct ProfileView {
-    /// A log reader exists, so the chat view can show.
-    pub chat: bool,
-    pub models: Vec<String>,
-    /// `/model <name>` works; otherwise a pick opens the agent's own
-    /// picker in terminal view.
-    pub model_arg: bool,
-    /// The agent has its own model picker (`/model`).
-    pub model_picker: bool,
-    pub modes: Vec<String>,
-    /// The mode toggle opens the agent's mode screen instead of cycling.
-    pub mode_opens_screen: bool,
-    pub has_mode: bool,
-    /// Allow and Deny can answer a permission prompt.
-    pub answers: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WaitingKind {
-    Permission,
-    Question,
-    /// No hook said so: a tool call has no result and the screen went
-    /// quiet for 3 seconds.
-    Maybe,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ChatItem {
-    User {
-        text: String,
-    },
-    Reply {
-        text: String,
-    },
-    /// One of the agent's own tool calls; sent again with the same `id`
-    /// when its result arrives.
-    AgentTool {
-        id: String,
-        name: String,
-        summary: String,
-        status: AgentToolStatus,
-    },
-    Notice {
-        text: String,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentToolStatus {
-    Running,
-    Ok,
-    Failed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentState {
-    Starting,
-    Ready,
-    NeedsAuth,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct AuthMethodView {
     pub id: String,
@@ -383,13 +264,4 @@ pub enum WriteStatus {
     Rejected,
     Failed,
     Stopped,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DoneReason {
-    Finished,
-    Stopped,
-    Limit,
-    Error,
 }

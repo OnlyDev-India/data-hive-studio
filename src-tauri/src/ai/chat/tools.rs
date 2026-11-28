@@ -270,9 +270,11 @@ fn schema_of(d: &Def) -> Map<String, Value> {
 pub(super) fn check_access(session: &ChatSession, v: &Visible) -> Result<AiAccess, String> {
     let level = match v.conn_id.as_deref() {
         Some(id) => crate::ai::link::resolve(id, &session.saved()).map(|r| r.level),
-        None => v.saved_name.as_deref().and_then(|n| session.saved_meta(n)).map(|m| {
-            access::effective(m.ai_access, m.guard.env_label.as_deref())
-        }),
+        None => v
+            .saved_name
+            .as_deref()
+            .and_then(|n| session.saved_meta(n))
+            .map(|m| access::effective(m.ai_access, m.guard.env_label.as_deref())),
     }
     .unwrap_or(AiAccess::Off);
     if level == AiAccess::Off {

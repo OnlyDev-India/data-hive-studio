@@ -5,37 +5,11 @@
 //! separately.
 
 use super::read::ORIGIN;
-use super::{db_err, error, ToolCtx, ToolDef, ToolHost, ToolResult};
+use super::{db_err, error, ToolCtx, ToolHost, ToolResult};
 use crate::ai::events::{AiEvent, WriteStatus};
 use crate::ai::session::WriteDecision;
 use crate::db;
 use serde_json::{json, Value};
-
-pub(super) fn def(mongo: bool) -> ToolDef {
-    ToolDef {
-        name: "propose_write",
-        description: if mongo {
-            "Ask the user to run ONE MongoDB shell command that changes data or schema \
-             (insertOne, updateMany, deleteOne, createIndex, ...). The user sees the exact \
-             command and your reason, and runs or rejects it; this call waits for that. You \
-             get rows affected, the error, or rejected. Never retry a rejected write unasked."
-        } else {
-            "Ask the user to run ONE SQL statement that changes data or schema (INSERT, \
-             UPDATE, DELETE, DDL). The user sees the exact statement and your reason, and \
-             runs or rejects it; this call waits for that. You get rows affected, the error, \
-             or rejected. Never retry a rejected write unasked."
-        },
-        schema: json!({
-            "type": "object",
-            "properties": {
-                "statement": { "type": "string", "description": "The exact statement to run." },
-                "reason": { "type": "string", "description": "One short line on why it is needed." }
-            },
-            "required": ["statement", "reason"],
-            "additionalProperties": false
-        }),
-    }
-}
 
 fn resolved(
     session: &dyn ToolHost,

@@ -1,27 +1,18 @@
-//! DH Studio's tools served to an installed agent as an MCP server (AC-14):
-//! loopback only, on a random port, behind a random bearer token, scoped to
-//! one session's connection and database, and stopped with the session.
-//! Every call goes through the same `tools::run` the API key path uses, so
-//! the read only hold, the write card and the steps are the same. The app
-//! wide chat (spec 0029) serves its own tool set through `serve`.
+//! DH Studio's tools served to an installed agent as an MCP server: loopback
+//! only, on a random port, behind a random bearer token, and stopped with
+//! the session. The app wide chat (spec 0029) serves its tool set, with the
+//! per call connection and access checks, through `serve`.
 
-use super::session::Session;
-use super::tools;
 use axum::extract::{Request, State};
 use axum::http::{header::AUTHORIZATION, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use rand::RngCore;
-use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
-};
-use rmcp::service::RequestContext;
+use rmcp::model::{CallToolResponse, CallToolResult, ContentBlock};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use rmcp::{ErrorData, RoleServer, ServerHandler};
-use serde_json::{json, Value};
+use rmcp::ServerHandler;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -70,11 +61,6 @@ async fn require_token(State(token): State<Arc<str>>, req: Request, next: Next) 
     }
 }
 
-#[derive(Clone)]
-struct DhTools {
-    session: Arc<Session>,
-}
-
 pub(super) fn text_result(content: String, is_error: bool) -> CallToolResponse {
     let blocks = vec![ContentBlock::text(content)];
     if is_error {
@@ -82,71 +68,6 @@ pub(super) fn text_result(content: String, is_error: bool) -> CallToolResponse {
     } else {
         CallToolResult::success(blocks).into()
     }
-}
-
-pub(super) fn refusal(message: &str) -> CallToolResponse {
-    text_result(json!({ "error": message }).to_string(), true)
-}
-
-impl ServerHandler for DhTools {
-    fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-    }
-
-    async fn list_tools(
-        &self,
-        _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<ListToolsResult, ErrorData> {
-        let list = tools::defs(&self.session.ctx)
-            .into_iter()
-            .map(|d| {
-                let schema = match d.schema {
-                    Value::Object(m) => m,
-                    _ => Default::default(),
-                };
-                Tool::new(d.name, d.description, Arc::new(schema))
-            })
-            .collect();
-        Ok(ListToolsResult::with_all_items(list))
-    }
-
-    async fn call_tool(
-        &self,
-        request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResponse, ErrorData> {
-        let session = &self.session;
-        // Only while a task you sent is running (or on a live terminal
-        // agent): a stopped or finished task gets nothing more.
-        if !session.accepts_tool_calls() {
-            return Ok(refusal(
-                "No task is running: the user stopped it or it ended.",
-            ));
-        }
-        if !session.count_tool_call() {
-            session.hit_limit();
-            return Ok(refusal("Tool call limit reached for this task."));
-        }
-        let input = Value::Object(request.arguments.unwrap_or_default());
-        let call_id = uuid::Uuid::new_v4().to_string();
-        let r = tools::run(
-            &**session,
-            &session.ctx,
-            session.limits(),
-            &call_id,
-            &request.name,
-            &input,
-        )
-        .await;
-        Ok(text_result(r.content, r.is_error))
-    }
-}
-
-/// Starts the server for `session` on 127.0.0.1 and a random port.
-pub async fn start(session: Arc<Session>) -> Result<McpServer, String> {
-    let label = session.id.clone();
-    serve(DhTools { session }, &label).await
 }
 
 /// Serves `handler`'s tools on 127.0.0.1 and a random port, behind a fresh
@@ -193,6 +114,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rmcp::model::{ServerCapabilities, ServerConfig};
+    use serde_json::json;
 
     #[test]
     fn tokens_are_fresh_and_compared_whole() {
@@ -204,45 +127,19 @@ mod tests {
         assert!(!same(b"abc", b"abd"));
     }
 
-    fn session() -> Arc<Session> {
-        use crate::ai::settings::{AgentKind, AiAccess, ProviderConfig, ProviderKind};
-        let ctx = tools::ToolCtx {
-            conn_id: "c".into(),
-            database: None,
-            schema: None,
-            kind: crate::api::DbKind::Postgres,
-            access: AiAccess::Schema,
-            read_only: true,
-        };
-        let provider = ProviderConfig {
-            id: "p".into(),
-            kind: ProviderKind::Agent,
-            label: "Fake".into(),
-            agent: Some(AgentKind::Custom),
-            command: Some("fake".into()),
-            args: vec![],
-            api: None,
-            base_url: None,
-            model: None,
-        };
-        let channel = tauri::ipc::Channel::new(|_| Ok(()));
-        let limits = tools::TaskLimits {
-            max_tool_calls: 25,
-            read_timeout_secs: 30,
-        };
-        Arc::new(Session::new(
-            None,
-            provider,
-            ctx,
-            String::new(),
-            channel,
-            limits,
-        ))
+    /// A server with no tools: enough to test the token check.
+    #[derive(Clone)]
+    struct NoTools;
+
+    impl ServerHandler for NoTools {
+        fn get_info(&self) -> ServerConfig {
+            ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        }
     }
 
     #[tokio::test]
     async fn requests_without_the_token_get_401() {
-        let server = start(session()).await.unwrap();
+        let server = serve(NoTools, "test").await.unwrap();
         assert!(server.url.starts_with("http://127.0.0.1:"));
         let http = crate::ai::providers::http();
         let init = json!({

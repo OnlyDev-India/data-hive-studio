@@ -230,7 +230,6 @@ async fn object_exists(
             .map(str::to_string),
         schema: None,
         kind: v.kind.ok_or("unknown engine")?,
-        access: v.access,
         read_only: v.read_only,
     };
     let schema = if v.is_mongo() {

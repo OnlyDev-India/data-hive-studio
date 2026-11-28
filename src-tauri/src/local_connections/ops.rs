@@ -70,14 +70,6 @@ pub(crate) fn set_ai_access(
     save_meta_map(app, &map)
 }
 
-/// Records a saved connection's agent workspace (spec 0027).
-pub(crate) fn set_ai_workspace(app: &tauri::AppHandle, name: &str, id: &str) -> Result<(), String> {
-    let mut map = load_meta_map(app)?;
-    let meta = map.get_mut(name).ok_or("unknown_connection")?;
-    meta.ai_workspace = Some(id.to_string());
-    save_meta_map(app, &map)
-}
-
 // ---- Commands ------------------------------------------------------------
 #[tauri::command]
 pub fn list_local_connections(app: tauri::AppHandle) -> Result<Vec<LocalConnMeta>, String> {
@@ -146,7 +138,6 @@ pub fn update_local_connection(
     }
     let mut meta = meta_from_input(&input)?;
     meta.ai_access = map.get(&old_name).and_then(|m| m.ai_access);
-    meta.ai_workspace = map.get(&old_name).and_then(|m| m.ai_workspace.clone());
     let store = secret_store::store(&app)?;
     if meta.remember_secret {
         let existing = store.get(&old_name)?.unwrap_or_default();
@@ -168,15 +159,8 @@ pub fn update_local_connection(
 #[tauri::command]
 pub fn delete_local_connection(app: tauri::AppHandle, name: String) -> Result<(), String> {
     let mut map = load_meta_map(&app)?;
-    let removed = map.remove(&name);
+    map.remove(&name);
     save_meta_map(&app, &map)?;
-    // Its agent workspace goes with it (spec 0027 AC-2).
-    if let (Some(id), Ok(dir)) = (
-        removed.and_then(|m| m.ai_workspace),
-        app.path().app_data_dir(),
-    ) {
-        crate::ai::agent::workspace::remove(&dir, &id);
-    }
     if let Ok(store) = secret_store::store(&app) {
         let _ = store.remove(&name);
     }

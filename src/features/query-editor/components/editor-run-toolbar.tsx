@@ -15,7 +15,6 @@ import {
   Save,
   Shrink,
   SpellCheck2,
-  Sparkles,
   Square,
   TextAlignStart,
   Tags,
@@ -74,8 +73,6 @@ export function EditorRunToolbar({
   on_save,
   on_open,
   on_save_to_library,
-  on_assistant,
-  assistant_open,
   wrap,
   onToggleWrap,
 }: {
@@ -130,10 +127,6 @@ export function EditorRunToolbar({
   on_open?: () => void;
   /** Saves the selection, or the whole text, to the library. */
   on_save_to_library?: () => void;
-  /** Shows or hides the AI assistant panel (desktop only, spec 0026).
-   *  Omitted = no button. */
-  on_assistant?: () => void;
-  assistant_open?: boolean;
   wrap?: boolean;
   onToggleWrap?: () => void;
 }) {
@@ -213,14 +206,6 @@ export function EditorRunToolbar({
               color="info"
               disabled={!(can_open_in_builder ?? has_text)}
               onClick={on_open_in_builder}
-            />
-          )}
-          {on_assistant && (
-            <ToolbarIconButton
-              icon={Sparkles}
-              label={assistant_open ? "Hide assistant" : "Assistant"}
-              color="primary"
-              onClick={on_assistant}
             />
           )}
           {onToggleWrap && (
