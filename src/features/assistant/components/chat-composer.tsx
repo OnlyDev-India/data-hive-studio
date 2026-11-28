@@ -1,7 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import {
   ArrowUp,
   AtSign,
+  Check,
   ChevronDown,
   Database,
   Pencil,
@@ -18,8 +26,25 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/shared/components/ui/command";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/shared/components/ui/popover";
 import { cn } from "@/shared/lib/utils";
-import type { AiChatUsage, AiOutgoing, AiQueued } from "@/shared/api/ai";
+import type {
+  AiChatUsage,
+  AiModel,
+  AiOutgoing,
+  AiQueued,
+} from "@/shared/api/ai";
 import { useAssistantChat } from "@/shared/store/assistant-chat";
 import {
   SLASH_ACTIONS,
@@ -151,6 +176,18 @@ export function QueueStrip({
   );
 }
 
+/** Past this many models the menu opens with a search box (spec 0031 AC-15). */
+export const MODEL_SEARCH_MIN = 8;
+
+/** Case insensitive, anywhere in the label or the id (spec 0031 AC-15). */
+export function matchModels(models: AiModel[], query: string): AiModel[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return models;
+  return models.filter(
+    (m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
+  );
+}
+
 export function ModelPicker({
   onPick,
   disabled,
@@ -175,23 +212,32 @@ export function ModelPicker({
       </Button>
     );
   }
+  const trigger = (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      disabled={disabled}
+      aria-label={`Model: ${label}`}
+      className="text-muted-foreground text-caption h-6 max-w-[10rem] gap-1 px-1.5"
+    >
+      <span className="truncate">{label}</span>
+      <ChevronDown className="size-3 shrink-0" />
+    </Button>
+  );
+  if (models.length > MODEL_SEARCH_MIN) {
+    return (
+      <ModelSearch
+        trigger={trigger}
+        models={models}
+        current={current}
+        onPick={onPick}
+      />
+    );
+  }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            aria-label={`Model: ${label}`}
-            className="text-muted-foreground text-caption h-6 max-w-[10rem] gap-1 px-1.5"
-          >
-            <span className="truncate">{label}</span>
-            <ChevronDown className="size-3 shrink-0" />
-          </Button>
-        }
-      />
+      <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent align="start" side="top">
         <DropdownMenuRadioGroup value={current ?? ""} onValueChange={onPick}>
           {models.map((m) => (
@@ -202,6 +248,69 @@ export function ModelPicker({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The long list: a focused search box, Up and Down through the matches,
+ *  Enter picks, Esc closes. The text clears on each open (AC-15, AC-16). */
+function ModelSearch({
+  trigger,
+  models,
+  current,
+  onPick,
+}: {
+  trigger: ReactElement;
+  models: AiModel[];
+  current: string | null;
+  onPick: (model: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const shown = matchModels(models, query);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) setQuery("");
+      }}
+    >
+      <PopoverTrigger render={trigger} />
+      <PopoverContent align="start" side="top" className="w-64 p-0">
+        <Command
+          shouldFilter={false}
+          loop
+          defaultValue={current ?? undefined}
+          label="Find a model"
+        >
+          <CommandInput
+            placeholder="Find a model…"
+            autoFocus
+            value={query}
+            onValueChange={setQuery}
+          />
+          <CommandList>
+            <CommandEmpty>No models match</CommandEmpty>
+            {shown.map((m) => (
+              <CommandItem
+                key={m.id}
+                value={m.id}
+                onSelect={() => {
+                  setOpen(false);
+                  onPick(m.id);
+                }}
+              >
+                <Check
+                  aria-hidden
+                  className={cn("size-3.5", m.id !== current && "invisible")}
+                />
+                <span className="truncate">{m.label}</span>
+              </CommandItem>
+            ))}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 

@@ -31,6 +31,7 @@ import { LibrarySection } from "./library-section";
 import { AboutSection } from "./about";
 import { Button, Input } from "@/shared/components/ui";
 import { WEB } from "@/shared/api/web";
+import { useStudioStore } from "@/shared/store";
 import {
   searchSettings,
   type SectionId,
@@ -68,6 +69,15 @@ export function SettingsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [section, setSection] = useState<SectionId>("appearance");
+  // Opened at a section (the chat's Off note asks for "ai", spec 0031 AC-9).
+  const requested = useStudioStore((s) => s.settingsSection);
+  const [seen, setSeen] = useState<string | null>(null);
+  const want = open ? requested : null;
+  if (want !== seen) {
+    setSeen(want);
+    if (want && SECTIONS.some((s) => s.id === want))
+      setSection(want as SectionId);
+  }
   const [query, setQuery] = useState("");
   const [jump, setJump] = useState<{ label: string; n: number } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);

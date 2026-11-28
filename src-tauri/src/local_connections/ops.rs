@@ -57,15 +57,16 @@ pub(crate) fn saved_meta(
     Ok(load_meta_map(app)?.remove(name))
 }
 
-/// Sets only the AI access level of a saved connection (spec 0026).
+/// Sets only the AI access level of a saved connection (spec 0026). `None`
+/// clears it, so the entry follows its label again (spec 0031 AC-2).
 pub(crate) fn set_ai_access(
     app: &tauri::AppHandle,
     name: &str,
-    level: crate::ai::settings::AiAccess,
+    level: Option<crate::ai::settings::AiAccess>,
 ) -> Result<(), String> {
     let mut map = load_meta_map(app)?;
     let meta = map.get_mut(name).ok_or("unknown_connection")?;
-    meta.ai_access = Some(level);
+    meta.ai_access = level;
     save_meta_map(app, &map)
 }
 

@@ -238,4 +238,19 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
         assert_eq!(back.ai_access, Some(AiAccess::Off));
     }
+
+    /// Spec 0031 AC-2: Follow label clears the level, writing the same shape
+    /// an older file has, so the entry follows its label again.
+    #[test]
+    fn follow_label_writes_the_unset_shape() {
+        use crate::ai::settings::AiAccess;
+        let raw = r#"{"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d","ai_access":"off"}"#;
+        let mut meta: LocalConnMeta = serde_json::from_str(raw).unwrap();
+        assert_eq!(meta.ai_access, Some(AiAccess::Off));
+        meta.ai_access = None;
+        let out = serde_json::to_string(&meta).unwrap();
+        assert!(!out.contains("ai_access"));
+        let back: LocalConnMeta = serde_json::from_str(&out).unwrap();
+        assert_eq!(back.ai_access, None);
+    }
 }

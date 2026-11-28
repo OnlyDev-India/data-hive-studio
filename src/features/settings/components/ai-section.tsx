@@ -27,7 +27,9 @@ import {
   Label,
 } from "@/shared/components/ui";
 import { Switch } from "@/shared/components/ui/switch";
+import { useStudioStore } from "@/shared/store";
 import { AgentCard, DetectedAgents } from "./ai-agents";
+import { ConnectionAccess } from "./connection-access";
 
 // Kept in step with TOOL_CALLS_RANGE and READ_TIMEOUT_RANGE in
 // `src-tauri/src/ai/settings.rs`.
@@ -50,6 +52,8 @@ export function AiSection() {
   const [view, setView] = useState<AiSettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding_compat, setAddingCompat] = useState(false);
+  // Opened from the chat's Off note: scroll to Connection access (AC-9).
+  const toAccess = useStudioStore((s) => s.settingsSection === "ai");
 
   useEffect(() => {
     void aiSettingsGet()
@@ -225,6 +229,8 @@ export function AiSection() {
         providers={view.providers}
         onAdd={(p) => void add_provider(p)}
       />
+
+      <ConnectionAccess scrollIntoView={toAccess} />
 
       <section className="flex flex-col gap-3">
         <h3 className="text-body font-medium">Limits</h3>

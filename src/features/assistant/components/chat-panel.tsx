@@ -15,6 +15,8 @@ import { Item, useAnnouncement } from "./chat-items";
 import { Composer, type ComposerActions } from "./chat-composer";
 import { HistoryButton } from "./chat-history";
 import { ExitBanner, SignInCard } from "./chat-lifecycle";
+import { OffNote } from "./off-note";
+import { AgentSwitcher } from "./agent-switcher";
 import { useChatSession } from "../lib/use-chat-session";
 import { aiSettingsOf, aiSettingsSave } from "@/shared/api/ai";
 
@@ -22,7 +24,7 @@ import { aiSettingsOf, aiSettingsSave } from "@/shared/api/ai";
 const STICK_PX = 24;
 
 /** A write card or connect card waits for your answer (AC-20). */
-function waitingOnYou(items: ChatItem[]): boolean {
+export function waitingOnYou(items: ChatItem[]): boolean {
   return items.some(
     (i) =>
       (i.kind === "connect_card" && i.state === "open") ||
@@ -165,6 +167,35 @@ export function ChatPanel() {
     (p) => p.id === settings.default_provider_id,
   );
   const follow = useAssistantChat((s) => s.follow);
+  const items = useAssistantChat((s) => s.items);
+  const openSettings = useStudioStore((s) => s.setSettingsOpen);
+  // No switch while a reply runs or a card waits for you (spec 0031 AC-13).
+  const busy =
+    status === "starting" ||
+    status === "signing_in" ||
+    status === "working" ||
+    waitingOnYou(items);
+
+  /** Saves the pick as the default, then starts a new chat on it; the old
+   *  chat stays in that provider's History (spec 0031 AC-12, AC-14). */
+  async function switchTo(providerId: string) {
+    if (!settings || busy || providerId === settings.default_provider_id)
+      return;
+    try {
+      setSettings(
+        await aiSettingsSave({
+          ...aiSettingsOf(settings),
+          default_provider_id: providerId,
+        }),
+      );
+    } catch (e) {
+      useAssistantChat
+        .getState()
+        .unsent(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    await newChat();
+  }
   const canListHistory = useAssistantChat((s) => s.supports?.history ?? false);
 
   // Follow is remembered in the AI settings (AC-11).
@@ -194,10 +225,13 @@ export function ChatPanel() {
         <span className="text-small text-foreground font-medium">
           Assistant
         </span>
-        {provider && settings?.enabled && (
-          <span className="text-caption text-muted-foreground truncate">
-            · {provider.label}
-          </span>
+        {settings?.enabled && settings.providers.length > 0 && (
+          <AgentSwitcher
+            settings={settings}
+            busy={busy}
+            onPick={(id) => void switchTo(id)}
+            onManage={() => openSettings(true, "ai")}
+          />
         )}
         <div className="flex-1" />
         {settings?.enabled && (
@@ -276,6 +310,7 @@ export function ChatPanel() {
           <Messages onRetry={retry} />
           {status === "signing_in" && <SignInCard onRetry={resume} />}
           <ExitBanner onResume={resume} onNewChat={() => void newChat()} />
+          <OffNote />
           <Composer actions={actions} />
         </>
       )}

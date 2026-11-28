@@ -142,8 +142,12 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
         },
 
         settingsOpen: false,
-        setSettingsOpen(open) {
-          set({ settingsOpen: open });
+        settingsSection: null,
+        setSettingsOpen(open, section) {
+          set({
+            settingsOpen: open,
+            settingsSection: open ? (section ?? null) : null,
+          });
         },
 
         disconnectPendingId: null,

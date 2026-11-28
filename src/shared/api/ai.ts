@@ -490,15 +490,70 @@ export async function aiAccessGet(args: {
   });
 }
 
-/** Fails with `needs_production_ack` when raising a Production connection
- *  to Schema and results before the confirm was shown. */
+/** The one line hint for each level, shown wherever a level is picked. */
+export const AI_ACCESS_HINTS: Record<AiAccess, string> = {
+  off: "The assistant is unavailable here.",
+  schema: "Names, columns and types. No rows leave.",
+  schema_results: "Also up to 50 rows from each read it runs.",
+};
+
+/** A webview event fired after every level change (spec 0031), so the
+ *  chat's Off note and the Settings list read the level again. */
+export const AI_ACCESS_CHANGED = "ai-access-changed";
+
+/** Sets a saved entry's level; `null` clears it so the entry follows its
+ *  label again (spec 0031 AC-2). Fails with `needs_production_ack` when
+ *  raising a Production connection to Schema and results before the
+ *  confirm was shown. Resolves to the new effective level. */
 export async function aiAccessSet(
   savedName: string,
-  level: AiAccess,
+  level: AiAccess | null,
   productionAck = false,
 ): Promise<AiAccess> {
   serverUnsupported();
-  return invoke("ai_access_set", { savedName, level, productionAck });
+  const next = await invoke<AiAccess>("ai_access_set", {
+    savedName,
+    level,
+    productionAck,
+  });
+  window.dispatchEvent(new Event(AI_ACCESS_CHANGED));
+  return next;
+}
+
+/** One saved connection in Settings → AI (spec 0031 AC-1). */
+export interface AiAccessRow {
+  name: string;
+  kind: string;
+  label: string | null;
+  /** The entry's own effective level. */
+  level: AiAccess;
+  /** False when the level follows the label. */
+  explicit: boolean;
+  production: boolean;
+  /** Other saved entries on the same target (AC-4). */
+  siblings: { name: string; level: AiAccess }[];
+}
+
+/** An open connection that matches no saved entry (AC-5), read only. */
+export interface AiUnsavedRow {
+  conn_id: string;
+  name: string;
+  kind: string;
+  label: string | null;
+  level: AiAccess;
+}
+
+export interface AiAccessList {
+  saved: AiAccessRow[];
+  unsaved: AiUnsavedRow[];
+  provider_label: string | null;
+}
+
+/** Every saved connection's level plus open unsaved ones. Local files only:
+ *  it starts nothing, so it works with the assistant off (AC-8). */
+export async function aiAccessList(): Promise<AiAccessList> {
+  serverUnsupported();
+  return invoke("ai_access_list");
 }
 
 export async function aiSessionStart(args: {

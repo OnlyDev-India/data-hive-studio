@@ -445,17 +445,6 @@ impl AiState {
         self.end_where(|_| true);
     }
 
-    /// Changing a connection's access level ends its sessions, so the next
-    /// question starts under the new level and nothing is sent under the old.
-    pub fn end_for_saved(&self, name: &str) {
-        self.end_where(|s| s.saved_name.as_deref() == Some(name));
-    }
-
-    /// Ends the sessions on these open connections (spec 0030 AC-9).
-    pub fn end_for_conns(&self, conn_ids: &[String]) {
-        self.end_where(|s| conn_ids.contains(&s.ctx.conn_id));
-    }
-
     fn end_where(&self, pick: impl Fn(&Session) -> bool) {
         let picked: Vec<_> = {
             let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());

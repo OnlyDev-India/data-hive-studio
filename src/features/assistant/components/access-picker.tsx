@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import {
+  AI_ACCESS_HINTS,
   AI_ACCESS_LABELS,
   aiAccessGet,
   aiAccessSet,
@@ -8,14 +9,9 @@ import {
   type AiAccess,
   type AiAccessView,
 } from "@/shared/api";
+import { AiProductionConfirm } from "@/shared/components/ai-production-confirm";
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -25,18 +21,11 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/components/ui";
 
-const LEVELS: { level: AiAccess; hint: string }[] = [
-  { level: "off", hint: "The assistant is unavailable here." },
-  { level: "schema", hint: "Names, columns and types. No rows leave." },
-  {
-    level: "schema_results",
-    hint: "Also up to 50 rows from each read it runs.",
-  },
-];
+const LEVELS: AiAccess[] = ["off", "schema", "schema_results"];
 
 /** A connection's AI access level, read from Rust (a local file, no
- *  network). `onChanged` runs after a change, once Rust has ended the
- *  connection's live sessions. */
+ *  network). Until spec 0029 step 9 removes this per tab picker, it sets
+ *  the same level as the Settings → AI list (spec 0031). */
 export function useConnectionAccess(connId: string) {
   const [access, setAccess] = useState<AiAccessView | null>(null);
   const reload = useCallback(() => {
@@ -88,7 +77,6 @@ export function AccessPicker({
     }
   }
 
-  const provider = access.provider_label ?? "your AI provider";
   return (
     <>
       <DropdownMenu>
@@ -116,7 +104,7 @@ export function AccessPicker({
               {!access.explicit && " (follows its label)"}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {LEVELS.map(({ level, hint }) => (
+            {LEVELS.map((level) => (
               <DropdownMenuItem
                 key={level}
                 disabled={!access.saved}
@@ -129,7 +117,7 @@ export function AccessPicker({
                 <span className="flex flex-col">
                   <span className="text-small">{AI_ACCESS_LABELS[level]}</span>
                   <span className="text-caption text-muted-foreground">
-                    {hint}
+                    {AI_ACCESS_HINTS[level]}
                   </span>
                 </span>
               </DropdownMenuItem>
@@ -157,36 +145,12 @@ export function AccessPicker({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog
+      <AiProductionConfirm
         open={confirming}
-        onOpenChange={(o) => !o && setConfirming(false)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShieldAlert className="text-warning-dark size-4" />
-              Send production rows to {provider}?
-            </DialogTitle>
-            <DialogDescription>
-              This connection is labeled Production. With Schema and results,
-              the assistant can run read queries and up to 50 rows from each one
-              are sent to {provider}. You take responsibility for any regulated
-              data in those rows.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void apply("schema_results", true)}
-            >
-              Allow results
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        provider={access.provider_label}
+        onCancel={() => setConfirming(false)}
+        onAllow={() => void apply("schema_results", true)}
+      />
     </>
   );
 }

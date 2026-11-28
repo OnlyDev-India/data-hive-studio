@@ -895,7 +895,10 @@ export interface StudioStore {
 
   /** App settings dialog open state. */
   settingsOpen: boolean;
-  setSettingsOpen: (open: boolean) => void;
+  /** The section Settings opens at when asked for one (spec 0031 AC-9),
+   *  null for the last one shown. Cleared on close. */
+  settingsSection: string | null;
+  setSettingsOpen: (open: boolean, section?: string) => void;
 
   /** Id of the connection the disconnect-confirm dialog is asking about, or
    *  null when closed. Shared state (not per-`DisconnectDbBtn`-instance

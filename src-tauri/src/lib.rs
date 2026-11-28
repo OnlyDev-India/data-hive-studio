@@ -244,6 +244,7 @@ pub fn run() {
             commands::ai_list_models,
             commands::ai_access_get,
             commands::ai_access_set,
+            commands::ai_access_list,
             commands::ai_session_start,
             commands::ai_send,
             commands::ai_write_resolve,

@@ -14,5 +14,5 @@ export function SettingsHost() {
     },
   ]);
 
-  return <SettingsDialog open={open} onOpenChange={setOpen} />;
+  return <SettingsDialog open={open} onOpenChange={(o) => setOpen(o)} />;
 }
