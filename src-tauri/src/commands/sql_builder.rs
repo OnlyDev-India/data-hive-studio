@@ -1,5 +1,5 @@
-use crate::api::{SqlBuilderPreviewRequest, SqlPreviewChunk, SqlPreviewSummary};
 use super::to_err;
+use crate::api::{SqlBuilderPreviewRequest, SqlPreviewChunk, SqlPreviewSummary};
 
 /// Preview query builder cards, read only; each card's result streams
 /// through the channel as it lands, then the summary resolves. Stoppable

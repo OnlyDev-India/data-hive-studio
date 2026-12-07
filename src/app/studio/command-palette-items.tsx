@@ -18,6 +18,7 @@ import {
   Terminal,
   Unplug,
   Blocks,
+  Sparkles,
 } from "lucide-react";
 import {
   findOwnerLeaf,
@@ -29,6 +30,9 @@ import {
 import type { ThemeMode } from "@/shared/theme/theme";
 import { connectSaved, needsPassword } from "@/features/connections";
 import { WEB } from "@/shared/api/web";
+import { isTauri } from "@/shared/lib/runtime";
+import { askAssistant } from "@/shared/components/query-editor/assistant-requests";
+import { lastRunFailure } from "@/shared/components/query-editor/handles";
 import type { ConnectionInfo } from "@/shared/api";
 import type { SavedConnParams } from "@/shared/store";
 import {
@@ -394,6 +398,31 @@ export function buildCommandItems(theme: {
         run: () => {
           void openMongoDatabaseAndConsole(active_conn.id);
         },
+      });
+    }
+    // The app wide assistant on the active editor tab (spec 0029 AC-32).
+    const editor_tab = s.workspaces[active_conn.id]?.active;
+    if (
+      isTauri() &&
+      (editor_tab?.kind === "sql" || editor_tab?.kind === "mongo-console")
+    ) {
+      const key = tabKey(editor_tab);
+      list.push({
+        id: "ai.explain",
+        label: "Explain with AI",
+        hint: "Explain the query in this editor tab",
+        scope: conn_scope,
+        icon: <Sparkles className="size-4" />,
+        run: () => void askAssistant("explain", key),
+      });
+      list.push({
+        id: "ai.fix",
+        label: "Fix with AI",
+        hint: "Fix the last failed run in this editor tab",
+        scope: conn_scope,
+        icon: <Sparkles className="size-4" />,
+        disabled: !lastRunFailure(key),
+        run: () => void askAssistant("fix", key),
       });
     }
     list.push({

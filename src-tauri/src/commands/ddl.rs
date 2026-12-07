@@ -1,5 +1,5 @@
-use crate::api::{SchemaApplyReport, SchemaOp};
 use super::to_err;
+use crate::api::{SchemaApplyReport, SchemaOp};
 
 /// Create a database on the same server (Postgres, MySQL). `charset` and
 /// `collation` are MySQL's options; other engines refuse them.
@@ -49,12 +49,10 @@ pub async fn create_mongo_collection(
 
 /// Drop a schema; `cascade` also drops every object inside it (Postgres).
 #[tauri::command]
-pub async fn drop_pg_schema(
-    conn_id: String,
-    name: String,
-    cascade: bool,
-) -> Result<(), String> {
-    crate::db::drop_schema(&conn_id, &name, cascade).await.map_err(to_err)
+pub async fn drop_pg_schema(conn_id: String, name: String, cascade: bool) -> Result<(), String> {
+    crate::db::drop_schema(&conn_id, &name, cascade)
+        .await
+        .map_err(to_err)
 }
 
 /// Refresh a materialized view (Postgres). `database`/`schema`: `None` =
@@ -87,9 +85,16 @@ pub async fn duplicate_table(
     target: String,
     copy_data: bool,
 ) -> Result<Vec<String>, String> {
-    crate::db::duplicate_table(&conn_id, database.as_deref(), schema.as_deref(), &source, &target, copy_data)
-        .await
-        .map_err(to_err)
+    crate::db::duplicate_table(
+        &conn_id,
+        database.as_deref(),
+        schema.as_deref(),
+        &source,
+        &target,
+        copy_data,
+    )
+    .await
+    .map_err(to_err)
 }
 
 /// Apply staged schema (DDL) ops in order; reports every statement and how

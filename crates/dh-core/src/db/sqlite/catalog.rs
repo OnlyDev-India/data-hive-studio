@@ -1,5 +1,5 @@
 use crate::api::{ColumnInfo, ForeignKeyInfo, IndexInfo, TableInfo, TableSchema, TriggerInfo};
-use crate::db::{DbError, DbResult};
+use crate::db::{DbError, DbResult, SchemaObject, SchemaObjectKind};
 use super::SqliteAdapter;
 use super::schema_ops::escape_str;
 
@@ -17,6 +17,26 @@ impl SqliteAdapter {
             .into_iter()
             .map(|(name, kind)| TableInfo { name, kind })
             .collect())
+    }
+
+    /// Objects of one `kind`, read from `sqlite_master`. SQLite has only
+    /// tables, views and triggers, so every other kind is an empty list.
+    pub async fn list_schema_objects(&self, kind: SchemaObjectKind) -> DbResult<Vec<SchemaObject>> {
+        let ty = match kind {
+            SchemaObjectKind::Table => "table",
+            SchemaObjectKind::View => "view",
+            SchemaObjectKind::Trigger => "trigger",
+            _ => return Ok(Vec::new()),
+        };
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master \
+             WHERE type = ? AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .bind(ty)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(DbError::SqlEngine)?;
+        Ok(rows.into_iter().map(|(name,)| SchemaObject { name, extra: None }).collect())
     }
 
     pub async fn table_schema(&self, table: &str) -> DbResult<(TableSchema, Vec<String>)> {

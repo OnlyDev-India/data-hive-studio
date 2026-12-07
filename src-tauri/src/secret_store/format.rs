@@ -149,6 +149,55 @@ pub(super) fn write_bin(
     write_private(&dir.join(BIN_FILE), &out)
 }
 
+/// Another file sealed like `secrets.bin` (header line, then `nonce ||
+/// ciphertext` with the header as `aad`), under the same key. Holds any
+/// serde map; `secrets.bin` keeps its own header and version above.
+pub enum SealedRead<T> {
+    Absent,
+    Newer,
+    Damaged,
+    Opened(T),
+}
+
+#[derive(Serialize, Deserialize)]
+struct SealedHeader {
+    v: u64,
+}
+
+pub fn read_sealed<T: serde::de::DeserializeOwned>(path: &Path, key: &Key) -> SealedRead<T> {
+    let Ok(raw) = std::fs::read(path) else {
+        return SealedRead::Absent;
+    };
+    let Some(split) = raw.iter().position(|b| *b == b'\n') else {
+        return SealedRead::Damaged;
+    };
+    let (header_bytes, sealed) = (&raw[..split], &raw[split + 1..]);
+    let Ok(header) = serde_json::from_slice::<SealedHeader>(header_bytes) else {
+        return SealedRead::Damaged;
+    };
+    if header.v > VERSION {
+        return SealedRead::Newer;
+    }
+    let Some(plain) = open(key, header_bytes, sealed) else {
+        return SealedRead::Damaged;
+    };
+    match serde_json::from_slice::<T>(&plain) {
+        Ok(map) => SealedRead::Opened(map),
+        Err(_) => SealedRead::Damaged,
+    }
+}
+
+pub fn write_sealed<T: Serialize>(path: &Path, key: &Key, map: &T) -> Result<(), String> {
+    let header_bytes =
+        serde_json::to_vec(&SealedHeader { v: VERSION }).map_err(|e| e.to_string())?;
+    let body = serde_json::to_vec(map).map_err(|e| e.to_string())?;
+    let sealed = seal(key, &header_bytes, &body)?;
+    let mut out = header_bytes;
+    out.push(b'\n');
+    out.extend_from_slice(&sealed);
+    write_private(path, &out)
+}
+
 /// `nonce || ciphertext`, with `aad` authenticated but not encrypted.
 pub(super) fn seal(key: &Key, aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| e.to_string())?;

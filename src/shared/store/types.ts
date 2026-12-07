@@ -670,6 +670,13 @@ export interface StudioStore {
   // mode is showing.
   sidebarWidth: number;
   setSidebarWidth: (px: number) => void;
+  /** The app wide assistant panel on the right (spec 0029 AC-1): open
+   *  state and width (300 to 720 px), both kept across restarts. */
+  assistantOpen: boolean;
+  assistantWidth: number;
+  setAssistantOpen: (open: boolean) => void;
+  toggleAssistant: () => void;
+  setAssistantWidth: (px: number) => void;
   leftPanelOpen: boolean;
   /** Which content the left panel slot shows. Doubles as its own memory of
    *  "what was showing" — unlike `leftPanelOpen`, it's never reset on
@@ -773,6 +780,12 @@ export interface StudioStore {
   /** The database and schema a SQL tab opened with (the query builder's
    *  Open in SQL editor), by tab key. Set once, deleted by closeTab. */
   sqlTargets: Record<string, SqlTarget>;
+  /** Tabs that run their seed once on open (the assistant's Open in tab,
+   *  spec 0026), by tab key. The tab takes it as it runs; closeTab drops
+   *  what is left. */
+  runOnOpen: Record<string, true>;
+  /** True once for a tab opened to run on open, false after. */
+  takeRunOnOpen: (key: string) => boolean;
   /** The database and schema a New table or New collection tab starts on,
    *  by tab key. Set once, deleted by closeTab. */
   newTableTargets: Record<string, SqlTarget>;
@@ -882,7 +895,10 @@ export interface StudioStore {
 
   /** App settings dialog open state. */
   settingsOpen: boolean;
-  setSettingsOpen: (open: boolean) => void;
+  /** The section Settings opens at when asked for one (spec 0031 AC-9),
+   *  null for the last one shown. Cleared on close. */
+  settingsSection: string | null;
+  setSettingsOpen: (open: boolean, section?: string) => void;
 
   /** Id of the connection the disconnect-confirm dialog is asking about, or
    *  null when closed. Shared state (not per-`DisconnectDbBtn`-instance
@@ -1048,6 +1064,7 @@ export interface StudioStore {
     seedFilePath?: string,
     paneId?: string,
     target?: SqlTarget,
+    runOnOpen?: boolean,
   ) => void;
   /** `target` presets the tab's database and schema pickers. */
   openNewTable: (connId: string, paneId?: string, target?: SqlTarget) => void;
@@ -1137,12 +1154,16 @@ export interface StudioStore {
     seedText?: string,
     seedFilePath?: string,
     paneId?: string,
+    runOnOpen?: boolean,
   ) => void;
   /** Select `tab` within pane `paneId`, and focus that pane. */
   selectTab: (connId: string, paneId: string, tab: StudioTab) => void;
   /** Focus the tab of `connId` already tied to the file at `path`. Returns
    *  false when no tab holds it, so the caller opens a new one. */
   focusFileTab: (connId: string, path: string) => boolean;
+  /** Marks the editor tab `key` as the assistant's agent tab for its
+   *  connection, or (with null) makes it a normal editor tab again. */
+  setAgentOwner: (connId: string, key: string, owner: string | null) => void;
   closeTab: (connId: string, tab: StudioTab) => void;
   /** Move `tab` so it ends up at index `toIndex` of pane `toPaneId`'s strip
    *  — same-pane reorder, or a cross-pane relocate (tab moves OUT of its

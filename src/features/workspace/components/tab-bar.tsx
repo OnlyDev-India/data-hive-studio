@@ -4,6 +4,7 @@ import {
   Code,
   FileText,
   Plus,
+  Sparkles,
   SplitSquareHorizontal,
   SplitSquareVertical,
   SquarePlus,
@@ -276,6 +277,11 @@ function TabItem({
     ),
   );
   const tabTypeIcon = IconTypeMap[tab.kind];
+  // The assistant runs its queries here (spec 0029 AC-12).
+  const is_agent_tab =
+    (tab.kind === "sql" || tab.kind === "mongo-console") &&
+    !!tab.agentOwner &&
+    tab.agentOwner === tab.conn_id;
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -306,6 +312,12 @@ function TabItem({
             <span className="max-w-56 truncate">
               {tabLabel(tab, file_name, database)}
             </span>
+            {is_agent_tab && (
+              <Sparkles
+                aria-label="The assistant's tab"
+                className="text-primary size-3 shrink-0"
+              />
+            )}
             {/* Dirty tabs show a dot; hovering it reveals the close X. */}
             {dirty ? (
               <span

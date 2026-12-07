@@ -1,7 +1,7 @@
 use crate::api::{ImportReport, ImportRequest, PlanResult, QueryOp, QueryResult, SchemaGraph, SchemaOp, TableInfo, TableSchema};
 use std::sync::Arc;
 use crate::db::read_only::Dialect;
-use crate::db::{BatchSink, DbAdapter, DbResult, RunHandle, ScanOut, ScanSpec, ScriptSyntax};
+use crate::db::{BatchSink, DbAdapter, DbResult, RunHandle, ScanOut, ScanSpec, SchemaObject, SchemaObjectKind, ScriptSyntax};
 use async_trait::async_trait;
 use super::SqliteAdapter;
 
@@ -51,6 +51,14 @@ impl DbAdapter for SqliteAdapter {
         table: &str,
     ) -> DbResult<(TableSchema, Vec<String>)> {
         SqliteAdapter::table_schema(self, table).await
+    }
+    async fn list_schema_objects(
+        &self,
+        _database: Option<&str>,
+        _schema: &str,
+        kind: SchemaObjectKind,
+    ) -> DbResult<Vec<SchemaObject>> {
+        SqliteAdapter::list_schema_objects(self, kind).await
     }
     async fn schema_graph(
         &self,

@@ -13,7 +13,7 @@ use super::types::{DbError, DbResult};
 pub use preview::preview_activity_text;
 
 /// What a read only run past its time limit fails with.
-pub(crate) const TIME_LIMIT_ERROR: &str = "The preview passed its time limit";
+pub const TIME_LIMIT_ERROR: &str = "The preview passed its time limit";
 
 /// The sink a refresh sends each card's chunk to.
 pub type SqlPreviewSink<'a> = &'a mut (dyn FnMut(SqlPreviewChunk) -> DbResult<()> + Send);

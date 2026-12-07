@@ -19,7 +19,7 @@ vi.mock("@/shared/api", async (importOriginal) => ({
 import { useStudioStore } from "@/shared/store";
 import { ActivityFeed } from "../feed";
 
-function entry(id: number, origin?: "user" | "app") {
+function entry(id: number, origin?: "user" | "app" | "assistant") {
   return {
     id,
     ts_ms: Date.now(),
@@ -153,5 +153,24 @@ describe("ActivityFeed and the Save app queries setting", () => {
 
     expect(clearActivity).toHaveBeenCalledWith("sqlite:/x.db", "c1");
     await waitFor(() => expect(useStudioStore.getState().activity).toEqual([]));
+  });
+
+  it("offers an Assistant filter once the assistant ran something, even with app queries off", () => {
+    useStudioStore.getState().pushActivity(entry(1, "user"));
+    useStudioStore.getState().pushActivity(entry(2, "assistant"));
+    useStudioStore.getState().pushActivity(entry(3, "app"));
+
+    render(<ActivityFeed />);
+    expect(screen.queryByRole("radio", { name: "App" })).not.toBeInTheDocument();
+    expect(screen.getByText("Assistant", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText("target-3")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Assistant" }));
+    expect(screen.getByText("target-2")).toBeInTheDocument();
+    expect(screen.queryByText("target-1")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Mine" }));
+    expect(screen.getByText("target-1")).toBeInTheDocument();
+    expect(screen.queryByText("target-2")).not.toBeInTheDocument();
   });
 });

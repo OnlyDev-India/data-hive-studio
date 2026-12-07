@@ -41,10 +41,12 @@ mod sqlite;
 mod types;
 mod adapter;
 mod registry;
+mod conn_target;
 mod activity_log;
 mod catalog;
 mod documents;
 mod query;
+mod read_one;
 mod ddl;
 mod import;
 mod import_rows;
@@ -56,10 +58,12 @@ mod monitor;
 pub use types::*;
 pub use adapter::*;
 pub use registry::*;
+pub use conn_target::ConnTarget;
 pub(crate) use activity_log::*;
 pub use catalog::*;
 pub use documents::*;
 pub use query::*;
+pub use read_one::{check_read_one, run_read_one};
 pub use ddl::*;
 pub use explain::{explain_mongo, explain_sql, MAX_PLAN_NODES};
 pub use import_rows::*;
@@ -68,7 +72,7 @@ pub use monitor::{
     KillCtx, MAX_MONITOR_ROWS, MONITOR_UNAVAILABLE_PREFIX,
 };
 pub use pipeline::*;
-pub use sql_builder::{sql_builder_preview, sql_builder_preview_on, SqlPreviewSink};
+pub use sql_builder::{sql_builder_preview, sql_builder_preview_on, SqlPreviewSink, TIME_LIMIT_ERROR};
 pub use compare::{
     compare_data, compare_data_on, compare_data_to_file, compare_to_writer_on, CompareSink, ScanOut, ScanRow,
     ScanSpec, ScriptSyntax, DIFF_PAGE_SIZE,

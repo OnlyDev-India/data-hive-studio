@@ -626,6 +626,7 @@ export function workspaceActions(set: SetState, get: GetState) {
       seedFilePath?: string,
       paneId?: string,
       target?: SqlTarget,
+      runOnOpen?: boolean,
     ) {
       openTab((state) => {
         const cur = getWs(state.workspaces, connId);
@@ -663,6 +664,9 @@ export function workspaceActions(set: SetState, get: GetState) {
             : {}),
           ...(target
             ? { sqlTargets: { ...state.sqlTargets, [tabKey(tab)]: target } }
+            : {}),
+          ...(runOnOpen
+            ? { runOnOpen: { ...state.runOnOpen, [tabKey(tab)]: true as const } }
             : {}),
         };
       });
@@ -736,6 +740,7 @@ export function workspaceActions(set: SetState, get: GetState) {
       seedText?: string,
       seedFilePath?: string,
       paneId?: string,
+      runOnOpen?: boolean,
     ) {
       openTab((state) => {
         const cur = getWs(state.workspaces, connId);
@@ -769,6 +774,9 @@ export function workspaceActions(set: SetState, get: GetState) {
                 },
               }
             : {}),
+          ...(runOnOpen
+            ? { runOnOpen: { ...state.runOnOpen, [tabKey(tab)]: true as const } }
+            : {}),
         };
       });
     },
@@ -798,6 +806,24 @@ export function workspaceActions(set: SetState, get: GetState) {
       s.selectTab(connId, owner.id, tab);
       return true;
     },
+    setAgentOwner(connId: string, key: string, owner: string | null) {
+      set((state) => {
+        const cur = state.workspaces[connId];
+        const tab = cur?.tabs.find((t) => tabKey(t) === key);
+        if (!cur || !tab) return state;
+        if (tab.kind !== "sql" && tab.kind !== "mongo-console") return state;
+        if ((tab.agentOwner ?? null) === owner) return state;
+        const next: StudioTab = { ...tab, agentOwner: owner ?? undefined };
+        if (!owner) delete next.agentOwner;
+        return {
+          workspaces: putWs(state.workspaces, connId, {
+            ...cur,
+            tabs: cur.tabs.map((t) => (t === tab ? next : t)),
+            active: cur.active && tabEquals(cur.active, tab) ? next : cur.active,
+          }),
+        };
+      });
+    },
     closeTab(connId: string, tab: StudioTab) {
       set((state) => {
         const cur = state.workspaces[connId];
@@ -824,6 +850,8 @@ export function workspaceActions(set: SetState, get: GetState) {
         delete seedFilePaths[key];
         const sqlTargets = { ...state.sqlTargets };
         delete sqlTargets[key];
+        const runOnOpen = { ...state.runOnOpen };
+        delete runOnOpen[key];
         const newTableTargets = { ...state.newTableTargets };
         delete newTableTargets[key];
         const compareTabs = { ...state.compareTabs };
@@ -844,6 +872,7 @@ export function workspaceActions(set: SetState, get: GetState) {
           sqlSeeds,
           seedFilePaths,
           sqlTargets,
+          runOnOpen,
           newTableTargets,
           compareTabs,
           aggregationTabs,

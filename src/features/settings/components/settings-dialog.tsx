@@ -7,6 +7,7 @@ import {
   Keyboard,
   Palette,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -25,10 +26,12 @@ import { CommandPaletteSection } from "./command-palette-section";
 import { ShortcutsSection } from "./shortcuts-section";
 import { SqlFormatSection } from "./sql-format-section";
 import { ActivitySection } from "./activity-section";
+import { AiSection } from "./ai-section";
 import { LibrarySection } from "./library-section";
 import { AboutSection } from "./about";
 import { Button, Input } from "@/shared/components/ui";
 import { WEB } from "@/shared/api/web";
+import { useStudioStore } from "@/shared/store";
 import {
   searchSettings,
   type SectionId,
@@ -51,6 +54,8 @@ export const SECTIONS: SectionMeta[] = [
   ...(WEB
     ? []
     : [{ id: "activity" as const, label: "Activity log", icon: History }]),
+  // The AI assistant is desktop only (spec 0026, AC-22).
+  ...(WEB ? [] : [{ id: "ai" as const, label: "AI", icon: Sparkles }]),
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -64,6 +69,15 @@ export function SettingsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [section, setSection] = useState<SectionId>("appearance");
+  // Opened at a section (the chat's Off note asks for "ai", spec 0031 AC-9).
+  const requested = useStudioStore((s) => s.settingsSection);
+  const [seen, setSeen] = useState<string | null>(null);
+  const want = open ? requested : null;
+  if (want !== seen) {
+    setSeen(want);
+    if (want && SECTIONS.some((s) => s.id === want))
+      setSection(want as SectionId);
+  }
   const [query, setQuery] = useState("");
   const [jump, setJump] = useState<{ label: string; n: number } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -208,6 +222,7 @@ export function SettingsDialog({
                     <LibrarySection onClose={() => handle_open_change(false)} />
                   )}
                   {shown === "activity" && <ActivitySection />}
+                  {shown === "ai" && <AiSection />}
                   {shown === "about" && <AboutSection />}
                 </div>
               </div>
