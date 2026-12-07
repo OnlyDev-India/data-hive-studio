@@ -1,9 +1,9 @@
+use super::to_err;
 use crate::api::{
-    FieldShape, MongoDocumentsResult, MongoExtDocumentsResult, MongoGraphEvent, SchemaGraphResult, TableInfo,
-    TableSchema,
+    FieldShape, MongoDocumentsResult, MongoExtDocumentsResult, MongoGraphEvent, SchemaGraphResult,
+    TableInfo, TableSchema,
 };
 use crate::db::CatalogOverview;
-use super::to_err;
 
 forward_cmd! {
     /// List tables and views in the database, with row counts.
@@ -96,8 +96,13 @@ pub async fn list_documents(
     skip: u64,
     limit: u64,
 ) -> Result<MongoDocumentsResult, String> {
-    let (docs, total) = crate::db::list_documents(&conn_id, &collection, filter, skip, limit).await.map_err(to_err)?;
-    Ok(MongoDocumentsResult { documents: docs, total })
+    let (docs, total) = crate::db::list_documents(&conn_id, &collection, filter, skip, limit)
+        .await
+        .map_err(to_err)?;
+    Ok(MongoDocumentsResult {
+        documents: docs,
+        total,
+    })
 }
 
 forward_cmd! {
@@ -116,11 +121,13 @@ pub async fn list_documents_ext(
     skip: u64,
     limit: u64,
 ) -> Result<MongoExtDocumentsResult, String> {
-    let (docs, total) =
-        crate::db::list_documents_ext(&conn_id, &collection, filter, skip, limit)
-            .await
-            .map_err(to_err)?;
-    Ok(MongoExtDocumentsResult { documents: docs, total })
+    let (docs, total) = crate::db::list_documents_ext(&conn_id, &collection, filter, skip, limit)
+        .await
+        .map_err(to_err)?;
+    Ok(MongoExtDocumentsResult {
+        documents: docs,
+        total,
+    })
 }
 
 forward_cmd! {

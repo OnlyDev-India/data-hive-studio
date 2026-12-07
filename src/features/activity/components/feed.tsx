@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { History, Trash2 } from "lucide-react";
+import { History, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { useStudioStore } from "@/shared/store";
@@ -100,6 +100,15 @@ function EntryRow({
         >
           {style.label}
         </span>
+        {entry.origin === "assistant" && (
+          <span
+            className="bg-primary-light text-primary-dark text-caption inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px"
+            title="Run by the AI assistant"
+          >
+            <Sparkles className="size-3" />
+            Assistant
+          </span>
+        )}
         <span
           className="text-small min-w-0 flex-1 truncate font-mono"
           title={entry.target}
@@ -162,16 +171,29 @@ export function ActivityFeed({
     );
   }, [full, conn_id, conn_key]);
 
-  // App entries show only while "Save app queries" is on, and then the
-  // origin filter picks all, yours or the app's. Entries with no `origin`
+  // App entries show only while "Save app queries" is on. The origin
+  // filter shows while there is more than yours to pick from: the app's
+  // (while saved) or the assistant's (spec 0026). Entries with no `origin`
   // predate the field and count as user.
-  const origin = save_app_activity ? shown_origin : "user";
+  const has_assistant = useMemo(
+    () => activity.some((e) => e.origin === "assistant"),
+    [activity],
+  );
+  const show_filter = save_app_activity || has_assistant;
+  const origin: OriginFilter =
+    !show_filter ||
+    (shown_origin === "app" && !save_app_activity) ||
+    (shown_origin === "assistant" && !has_assistant)
+      ? "all"
+      : shown_origin;
   const visible = useMemo(
     () =>
-      origin === "all"
-        ? activity
-        : activity.filter((e) => (e.origin === "app") === (origin === "app")),
-    [activity, origin],
+      activity.filter((e) => {
+        const from = e.origin ?? "user";
+        if (from === "app" && !save_app_activity) return false;
+        return origin === "all" || from === origin;
+      }),
+    [activity, origin, save_app_activity],
   );
 
   const filtered = useMemo(() => {
@@ -231,8 +253,16 @@ export function ActivityFeed({
         placeholder="Filter by table, kind or error…"
         className="text-small shrink-0"
       />
-      {save_app_activity && (
-        <OriginToggle value={shown_origin} onChange={setShownOrigin} />
+      {show_filter && (
+        <OriginToggle
+          value={origin}
+          onChange={setShownOrigin}
+          options={ORIGINS.filter(
+            (o) =>
+              (o.value !== "app" || save_app_activity) &&
+              (o.value !== "assistant" || has_assistant),
+          )}
+        />
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
         {filtered.length === 0 ? (
@@ -258,11 +288,16 @@ export function ActivityFeed({
   );
 }
 
-type OriginFilter = "all" | "user" | "app";
+type OriginFilter = "all" | "user" | "assistant" | "app";
 
 const ORIGINS: { value: OriginFilter; label: string; hint: string }[] = [
-  { value: "all", label: "All", hint: "Your queries and the app's" },
+  { value: "all", label: "All", hint: "Every entry listed here" },
   { value: "user", label: "Mine", hint: "Only the queries you ran" },
+  {
+    value: "assistant",
+    label: "Assistant",
+    hint: "Only the reads and approved writes the AI assistant ran",
+  },
   { value: "app", label: "App", hint: "Only the app's own background queries" },
 ];
 
@@ -270,9 +305,11 @@ const ORIGINS: { value: OriginFilter; label: string; hint: string }[] = [
 function OriginToggle({
   value,
   onChange,
+  options,
 }: {
   value: OriginFilter;
   onChange: (v: OriginFilter) => void;
+  options: typeof ORIGINS;
 }) {
   return (
     <div
@@ -280,7 +317,7 @@ function OriginToggle({
       aria-label="Show"
       className="bg-muted rounded-control flex shrink-0 items-center p-0.5"
     >
-      {ORIGINS.map((o) => (
+      {options.map((o) => (
         <button
           key={o.value}
           type="button"

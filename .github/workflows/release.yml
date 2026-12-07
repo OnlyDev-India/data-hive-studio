@@ -117,18 +117,14 @@ jobs:
           releaseName: "DH Studio ${{ needs.check-version.outputs.version }}"
           releaseBody: |
             **New**
-            - Query builder: build SQL queries visually for PostgreSQL and SQLite, with clause cards, joins, and schema and database pickers, then hand the query off to the SQL editor
-            - Query builder: many queries in one tab, with SELECT, UPDATE, DELETE, INSERT and upsert cards
-            - Query builder: subqueries, CTEs and set operations (UNION and friends), and SQL you paste in is read back into cards
-            - Query builder: Run or Run all, with a result tab for each query, plus search and undo across the whole tab
-            - Sidebar: right click menus on databases, schemas, tables and collections, with New schema and Copy name
-            - Sidebar: SQLite trees group Tables and Views under their own headers, and Shift+F10 or the Menu key opens the menu on any row
-            - Code editors now follow the app theme: light in light mode, dark in dark mode, and they switch right away when you change it
-
-            **Fixes**
-            - The MongoDB console accepts shell constructors like `ObjectId("...")`, `ISODate("...")`, `NumberLong("...")` and `new Date(...)` in queries, inserts and updates
-            - `ISODate("2026-01-01")` and dates without a time zone are read as UTC, the way mongosh reads them
-            - The dangerous SQL warning and bind variable prompt now work the same in the SQL editor and the query builder
+            - AI assistant: one chat for the whole app in a panel on the right. Open it from the Assistant button in the title bar or with Cmd+Alt+B (Ctrl+Alt+B on Windows and Linux)
+            - AI assistant: use Claude Code if it's installed on your computer, or your own Anthropic, OpenAI, OpenAI compatible or Gemini API key. It's off until you turn it on
+            - AI assistant: ask it to write, explain or fix a query, or use Fix with AI on a failed query and Explain from the editor menu. It can read the schema and run read only queries, and any write waits for you behind the usual confirms
+            - AI assistant: it can also open tables and editors, run a query in a visible tab, open the ER diagram, compare or the server monitor, start an export, and change the theme or editor settings
+            - AI assistant: type `@` to add a table or collection to your message, `/` for Explain, Fix with AI and New chat, and switch agent or model from the panel
+            - AI assistant: History keeps your past chats, and Clear history removes them
+            - Settings → AI: set how much each connection shares with the assistant (Off, Schema only, or Schema and results), or let it follow the connection's label. Production connections share the schema only unless you say otherwise
+            - Everything the assistant runs shows in the Activity log with an Assistant tag
 
             Full commit history: ${{ github.sha }}
 

@@ -357,3 +357,23 @@ fn concurrent_puts_all_land() {
         assert_eq!(reopened.get(n).unwrap(), Some(pw(n)));
     }
 }
+
+/// Spec 0026 AC-4: an AI key is sealed in `ai-secrets.bin` with the same
+/// key, survives a restart, and never sits in the file as plain text.
+#[test]
+fn ai_keys_are_sealed_beside_the_secrets() {
+    let dir = temp_dir(&[]);
+    let s = no_keychain(&dir);
+    crate::ai::secrets::set(&s, "p1", "sk-ant-secret").unwrap();
+    let raw = std::fs::read(dir.join("ai-secrets.bin")).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("sk-ant-secret"));
+    let again = no_keychain(&dir);
+    assert_eq!(
+        crate::ai::secrets::get(&again, "p1").unwrap().as_deref(),
+        Some("sk-ant-secret")
+    );
+    assert!(crate::ai::secrets::ids_with_key(&again).contains("p1"));
+    crate::ai::secrets::delete(&again, "p1").unwrap();
+    assert_eq!(crate::ai::secrets::get(&again, "p1").unwrap(), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

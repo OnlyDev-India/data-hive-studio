@@ -38,12 +38,10 @@ export async function connectPg(
   st.setPgConnecting(true);
   try {
     const params = pgConnectParams(pg);
-    const conn = await connectPostgres(params);
-    st.pushRecentParams(conn.id, {
-      ...params,
-      kind: "postgres",
-      name: pg.name.trim() || undefined,
-    });
+    const name = pg.name.trim() || undefined;
+    // The name is only Rust's naming hint (spec 0030).
+    const conn = await connectPostgres(params, name);
+    st.pushRecentParams(conn.id, { ...params, kind: "postgres", name });
     await beforeOpen?.();
     st.openConn(conn);
     return conn;
@@ -61,13 +59,14 @@ export async function connectMysqlForm(
   st.setMysqlConnecting(true);
   try {
     const params = mysqlConnectParams(my);
-    const conn = await connectMysql(params, mysqlKindOf(kind));
+    const name = my.name.trim() || undefined;
+    const conn = await connectMysql(params, mysqlKindOf(kind), name);
     // Before openConn: its dedup reads recentParams.
     st.pushRecentParams(conn.id, {
       ...params,
       database: params.database ?? "",
       kind: mysqlKindOf(kind),
-      name: my.name.trim() || undefined,
+      name,
     });
     await beforeOpen?.();
     st.openConn(conn);
@@ -86,13 +85,10 @@ export async function connectMongoForm(
   st.setMongoConnecting(true);
   try {
     const params = mongoConnectParams(mongo);
-    const conn = await connectMongo(params);
+    const name = mongo.name.trim() || undefined;
+    const conn = await connectMongo(params, name);
     // Before openConn: its dedup reads recentParams.
-    st.pushRecentParams(conn.id, {
-      ...params,
-      kind: mongoKindOf(kind),
-      name: mongo.name.trim() || undefined,
-    });
+    st.pushRecentParams(conn.id, { ...params, kind: mongoKindOf(kind), name });
     await beforeOpen?.();
     st.openConn(conn);
     return conn;
@@ -105,10 +101,14 @@ export async function openSqliteFile(
   path: string,
   guard: ConnGuard,
   beforeOpen?: BeforeOpen,
+  savedName?: string,
 ): Promise<ConnectionInfo> {
-  const conn = isPlainGuard(guard)
-    ? await openDatabasePath(path)
-    : await openDatabasePath(path, guard);
+  const plain = isPlainGuard(guard) ? undefined : guard;
+  const conn = savedName
+    ? await openDatabasePath(path, plain, savedName)
+    : plain
+      ? await openDatabasePath(path, plain)
+      : await openDatabasePath(path);
   await beforeOpen?.();
   useStudioStore.getState().openConn(conn);
   return conn;
@@ -125,7 +125,7 @@ export async function connectSaved(
   if (kind === "sqlite") {
     if (!p.source_path) throw new Error("This connection has no file path.");
     const guard = guardFromForm(guardToForm(p));
-    return openSqliteFile(p.source_path, guard, beforeOpen);
+    return openSqliteFile(p.source_path, guard, beforeOpen, p.name);
   }
   if (kind === "postgres") return connectPg(pgFormFromSaved(p), beforeOpen);
   if (kind === "mysql" || kind === "mariadb")

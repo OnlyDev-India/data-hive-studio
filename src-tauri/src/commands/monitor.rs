@@ -1,5 +1,5 @@
-use crate::api::{KillOutcome, KillRequest, MonitorSnapshot};
 use super::to_err;
+use crate::api::{KillOutcome, KillRequest, MonitorSnapshot};
 
 forward_cmd! {
     /// One whole server snapshot for the server monitor tab (spec 0025).

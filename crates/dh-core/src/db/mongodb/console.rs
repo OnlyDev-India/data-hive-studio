@@ -369,7 +369,7 @@ impl MongoAdapter {
         self.run_mongo_with(db, collection, script, run, Some(sink)).await
     }
 
-    async fn run_mongo_with(
+    pub(super) async fn run_mongo_with(
         &self,
         db: &str,
         collection: Option<&str>,

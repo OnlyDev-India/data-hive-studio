@@ -1,4 +1,4 @@
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Sparkles } from "lucide-react";
 import { useMemo, useCallback, useEffect, useRef, useState } from "react";
 import { type QueryResult, type TableSchema } from "@/shared/api";
 import { useStudioStore, type GridBridge, type JsonRow } from "@/shared/store";
@@ -13,6 +13,7 @@ import { ResultSummary } from "./result-summary";
 import { ResultQueryView } from "./result-query-view";
 import { classify, type CellKind } from "./types";
 import { cn } from "@/shared/lib/utils";
+import { Button } from "@/shared/components/ui/button";
 
 /** The host (`SqlResults`/`MongoResults` in editor-tab.tsx) resolved this
  *  result to a single, real table/collection — its schema is what makes
@@ -47,6 +48,7 @@ export function QueryResultsGrid({
   schema_name,
   on_refresh,
   loading,
+  on_fix,
 }: {
   result: QueryResult;
   conn_id: string;
@@ -68,6 +70,9 @@ export function QueryResultsGrid({
   on_refresh?: () => void;
   /** A refresh is running: the rows stay, covered by the timer and Stop. */
   loading?: { started_at: number; on_stop?: () => void; stopping?: boolean };
+  /** Fix with AI on a failed run (spec 0029 AC-32): sends the statement
+   *  and the error to the app wide assistant. Omitted = no button. */
+  on_fix?: () => void;
 }) {
   const pane_ref = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ResultView>("result");
@@ -335,6 +340,12 @@ export function QueryResultsGrid({
               <pre className="border-destructive/30 bg-destructive/5 text-destructive rounded-control text-small max-h-64 max-w-2xl overflow-auto border p-2 text-left font-mono whitespace-pre-wrap">
                 {result.error}
               </pre>
+              {on_fix && (
+                <Button size="sm" variant="outline" onClick={on_fix}>
+                  <Sparkles className="size-3.5" />
+                  Fix with AI
+                </Button>
+              )}
             </div>
           ) : ctl.row_count === 0 ? (
             !loading && (

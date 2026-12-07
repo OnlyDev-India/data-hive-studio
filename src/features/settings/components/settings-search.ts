@@ -8,6 +8,7 @@ export type SectionId =
   | "sql-format"
   | "library"
   | "activity"
+  | "ai"
   | "about";
 
 export interface SettingEntry {
@@ -44,6 +45,22 @@ export const SETTING_ENTRIES: SettingEntry[] = [
     section: "activity",
     label: "Save app queries",
     keywords: "history log background",
+  },
+  {
+    section: "ai",
+    label: "Query assistant",
+    keywords: "assistant llm anthropic claude enable turn on off",
+  },
+  { section: "ai", label: "Providers", keywords: "api key model default" },
+  {
+    section: "ai",
+    label: "Tool calls per task",
+    keywords: "limit assistant",
+  },
+  {
+    section: "ai",
+    label: "Read timeout (seconds)",
+    keywords: "limit assistant",
   },
   { section: "about", label: "Support information", keywords: "copy" },
   {

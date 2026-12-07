@@ -11,14 +11,14 @@ mod import;
 #[cfg(test)]
 mod tests;
 
-use format::{BinRead, Header, Key, KeyRead, SecretMap};
+use format::{BinRead, Header, KeyRead, SecretMap};
 use import::LegacySource;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::Manager;
 
-pub use format::SecretRecord;
+pub use format::{read_sealed, write_sealed, Key, SealedRead, SecretRecord};
 
 pub const NEWER_VERSION: &str =
     "Saved passwords were made by a newer version of DH Studio. Update the app to save passwords.";
@@ -129,6 +129,21 @@ impl SecretStore {
             let mut next = o.map.clone();
             next.remove(name);
             o.commit(next)
+        })
+    }
+
+    /// Runs `f` with the app data folder and the opened key, under the
+    /// store's lock, for other files sealed the same way (`ai-secrets.bin`).
+    /// Fails while the store is read only (made by a newer version).
+    pub fn with_key<R>(
+        &self,
+        f: impl FnOnce(&Path, &Key) -> Result<R, String>,
+    ) -> Result<R, String> {
+        self.with(|o| {
+            if o.read_only {
+                return Err(NEWER_VERSION.into());
+            }
+            f(&o.dir, &o.key)
         })
     }
 

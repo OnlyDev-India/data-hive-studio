@@ -122,6 +122,12 @@ impl RunHandle {
         &self.entry.run_id
     }
 
+    /// The connection the run was registered on, so an adapter can stop its
+    /// own run the way Stop does (a Mongo read past its time limit).
+    pub(crate) fn conn_id(&self) -> &str {
+        &self.entry.conn_id
+    }
+
     /// Whether Stop was asked for this run. An engine cancel error only
     /// becomes "stopped" when this is set; otherwise it stays a real error.
     pub fn is_cancel_requested(&self) -> bool {

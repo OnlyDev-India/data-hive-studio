@@ -23,6 +23,8 @@ mod compare;
 mod stream_live_tests;
 mod console;
 mod console_bare;
+mod read_only;
+pub(crate) use read_only::check_read as check_console_read;
 mod edit;
 mod import_docs;
 mod import_rows;

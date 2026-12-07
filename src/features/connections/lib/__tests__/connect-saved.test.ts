@@ -89,8 +89,10 @@ describe("connectSaved", () => {
   // covers: AC-22, AC-16
   it("connects PostgreSQL with the same payload the form would send", async () => {
     const conn = await connectSaved("postgres", pgSaved);
+    // The saved name goes along as Rust's naming hint (spec 0030 AC-2).
     expect(api.connectPostgres).toHaveBeenCalledWith(
       pgConnectParams(pgFormFromSaved(pgSaved)),
+      "Orders",
     );
     expect(openConn).toHaveBeenCalledWith(conn);
     expect(useStudioStore.getState().recentParams.p1).toMatchObject({
@@ -123,6 +125,7 @@ describe("connectSaved", () => {
     await connectSaved("documentdb", docdb);
     expect(api.connectMongo).toHaveBeenCalledWith(
       mongoConnectParams(mongoFormFromSaved(docdb)),
+      "Events",
     );
     expect(useStudioStore.getState().recentParams.m1.kind).toBe("documentdb");
     expect(useStudioStore.getState().mongoConnecting).toBe(false);
@@ -130,11 +133,16 @@ describe("connectSaved", () => {
 
   it("opens a plain SQLite file without a guard, and a read only one with it", async () => {
     await connectSaved("sqlite", sqliteSaved);
-    expect(api.openDatabasePath).toHaveBeenLastCalledWith("/tmp/local.db");
+    expect(api.openDatabasePath).toHaveBeenLastCalledWith(
+      "/tmp/local.db",
+      undefined,
+      "local.db",
+    );
     await connectSaved("sqlite", { ...sqliteSaved, read_only: true });
     expect(api.openDatabasePath).toHaveBeenLastCalledWith(
       "/tmp/local.db",
       expect.objectContaining({ read_only: true }),
+      "local.db",
     );
     expect(openConn).toHaveBeenCalledTimes(2);
   });

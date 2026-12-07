@@ -1,5 +1,5 @@
-use crate::api::{MongoRunResult, QueryChunk, QueryOp, QueryResult};
 use super::to_err;
+use crate::api::{MongoRunResult, QueryChunk, QueryOp, QueryResult};
 
 /// Run a MongoDB console command (JSON find/aggregate or a shell-subset
 /// statement) against `database`. `collection` is the console's current
@@ -68,9 +68,15 @@ pub async fn run_sql(
     sql: String,
     origin: String,
 ) -> Result<QueryResult, String> {
-    crate::db::run_sql(&conn_id, database.as_deref(), schema.as_deref(), &sql, &origin)
-        .await
-        .map_err(to_err)
+    crate::db::run_sql(
+        &conn_id,
+        database.as_deref(),
+        schema.as_deref(),
+        &sql,
+        &origin,
+    )
+    .await
+    .map_err(to_err)
 }
 
 /// Execute a single DML/DDL statement with bound `?` parameters.
@@ -84,7 +90,9 @@ pub async fn execute_params(
     sql: String,
     params: Vec<Option<String>>,
 ) -> Result<u64, String> {
-    crate::db::execute_params(&conn_id, database.as_deref(), &sql, &params).await.map_err(to_err)
+    crate::db::execute_params(&conn_id, database.as_deref(), &sql, &params)
+        .await
+        .map_err(to_err)
 }
 
 /// Run a SELECT with bound `?` parameters (used by UI-built filters).
@@ -96,7 +104,9 @@ pub async fn run_sql_params(
     sql: String,
     params: Vec<Option<String>>,
 ) -> Result<QueryResult, String> {
-    crate::db::run_sql_params(&conn_id, database.as_deref(), &sql, &params).await.map_err(to_err)
+    crate::db::run_sql_params(&conn_id, database.as_deref(), &sql, &params)
+        .await
+        .map_err(to_err)
 }
 
 /// Run a structured operation (select/count/insert/update/delete/...). The
@@ -126,11 +136,17 @@ pub async fn execute_op_stream(
     op: QueryOp,
     channel: tauri::ipc::Channel<QueryChunk>,
 ) -> Result<QueryResult, String> {
-    crate::db::execute_op_stream(&conn_id, database.as_deref(), schema.as_deref(), &op, move |chunk| {
-        channel
-            .send(chunk)
-            .map_err(|e| crate::db::DbError::InvalidOperation(format!("ipc send failed: {e}")))
-    })
+    crate::db::execute_op_stream(
+        &conn_id,
+        database.as_deref(),
+        schema.as_deref(),
+        &op,
+        move |chunk| {
+            channel
+                .send(chunk)
+                .map_err(|e| crate::db::DbError::InvalidOperation(format!("ipc send failed: {e}")))
+        },
+    )
     .await
     .map_err(to_err)
 }
@@ -171,7 +187,7 @@ pub async fn run_sql_stream(
 /// The plan of one SQL statement, without running it. A database
 /// error and a statement Explain does not accept come back inside the
 /// `PlanResult` for the Plan tab to show. `run_id` makes it stoppable through
-/// `cancel_run`; a stopped call resolves with `cancelled: true`. 
+/// `cancel_run`; a stopped call resolves with `cancelled: true`.
 #[tauri::command]
 pub async fn explain_sql(
     conn_id: String,
@@ -181,9 +197,16 @@ pub async fn explain_sql(
     analyze: bool,
     run_id: Option<String>,
 ) -> Result<crate::api::PlanResult, String> {
-    crate::db::explain_sql(&conn_id, database.as_deref(), schema.as_deref(), &sql, analyze, run_id.as_deref())
-        .await
-        .map_err(to_err)
+    crate::db::explain_sql(
+        &conn_id,
+        database.as_deref(),
+        schema.as_deref(),
+        &sql,
+        analyze,
+        run_id.as_deref(),
+    )
+    .await
+    .map_err(to_err)
 }
 
 /// The plan of one MongoDB console command, without running it. `database`
@@ -199,14 +222,24 @@ pub async fn explain_mongo(
     analyze: bool,
     run_id: Option<String>,
 ) -> Result<crate::api::PlanResult, String> {
-    crate::db::explain_mongo(&conn_id, &database, collection.as_deref(), &script, analyze, run_id.as_deref())
-        .await
-        .map_err(to_err)
+    crate::db::explain_mongo(
+        &conn_id,
+        &database,
+        collection.as_deref(),
+        &script,
+        analyze,
+        run_id.as_deref(),
+    )
+    .await
+    .map_err(to_err)
 }
 
 /// Stop the editor run `run_id` on `conn_id`. Waits up to 3 seconds for the
 /// database to confirm; cancelling a finished or unknown run is not an error.
 #[tauri::command]
-pub async fn cancel_run(conn_id: String, run_id: String) -> Result<crate::db::CancelOutcome, String> {
+pub async fn cancel_run(
+    conn_id: String,
+    run_id: String,
+) -> Result<crate::db::CancelOutcome, String> {
     Ok(crate::db::cancel_run(&conn_id, &run_id).await)
 }

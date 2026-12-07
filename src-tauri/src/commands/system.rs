@@ -53,11 +53,10 @@ pub async fn open_new_window(app: tauri::AppHandle) -> Result<(), String> {
     let label = format!("window-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
 
     #[allow(unused_mut)]
-    let mut builder =
-        WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-            .title("DH Studio")
-            .inner_size(800.0, 600.0)
-            .resizable(true);
+    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+        .title("DH Studio")
+        .inner_size(800.0, 600.0)
+        .resizable(true);
 
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {

@@ -8,7 +8,8 @@ import {
 } from "@/shared/api";
 import { WEB, webRelease } from "@/shared/api/web";
 import { useStudioStore } from "@/shared/store";
-import { useShortcuts } from "@/shared/hooks/use-shortcut";
+import { useAppShortcut, useShortcuts } from "@/shared/hooks/use-shortcut";
+import { AssistantDock } from "@/features/assistant";
 import { ActivityBar } from "./activity-bar";
 import { ActionBar } from "./action-bar";
 import { Landing } from "@/features/connections";
@@ -40,6 +41,12 @@ export function Studio() {
   // leave paths (Cmd/Ctrl+R, Shift variants, F5) show the dialog.
   const [leave_open, set_leave_open] = useState(false);
   const connected = useStudioStore((s) => s.open.length > 0);
+  // The app wide assistant panel (spec 0029 AC-1); the web build has none.
+  const toggleAssistant = useStudioStore((s) => s.toggleAssistant);
+  const assistantKeys = useAppShortcut("app.toggleAssistant");
+  useShortcuts([{ ...assistantKeys, handler: toggleAssistant }], {
+    enabled: !WEB,
+  });
   useShortcuts(
     [
       {
@@ -235,61 +242,64 @@ export function Studio() {
     <div className="bg-muted/20 flex h-full flex-col overflow-hidden border-t">
       <WebWarningBanner />
       <div className="flex min-h-0 flex-1">
-        {open.length === 0 ? (
-          <>
-            <ActivityBar
-              home_active={landing}
-              tables_active={
-                !landing && leftPanelOpen && leftPanelMode === "tables"
-              }
-              activity_active={leftPanelOpen && leftPanelMode === "activity"}
-              actions_disabled
-              on_home={on_home}
-              on_tables={show_tables}
-              on_new_table={noop}
-              on_sql={noop}
-              on_activity={show_activity}
-            />
-            <EdgePanelSlot
-              open={leftPanelOpen}
-              width={sidebarWidth}
-              side="left"
-            >
-              {/* No connection open → the feed shows EVERYTHING (including
-                  failed connect attempts, whose ids match no connection). */}
-              <Sidebar
-                conn_id=""
-                tables={null}
-                active_table={null}
-                on_open_table={open_table_noop}
-                show_table_tools={false}
-                on_refresh={noop}
-                mode={leftPanelMode}
+        <div className="flex min-w-0 flex-1">
+          {open.length === 0 ? (
+            <>
+              <ActivityBar
+                home_active={landing}
+                tables_active={
+                  !landing && leftPanelOpen && leftPanelMode === "tables"
+                }
+                activity_active={leftPanelOpen && leftPanelMode === "activity"}
+                actions_disabled
+                on_home={on_home}
+                on_tables={show_tables}
+                on_new_table={noop}
+                on_sql={noop}
+                on_activity={show_activity}
               />
-            </EdgePanelSlot>
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <Landing showMark />
-            </div>
-          </>
-        ) : (
-          open.map((conn) => {
-            const is_active = conn.id === active_conn!.id;
-            return (
-              <div
-                key={conn.id}
-                className={is_active ? "flex h-full w-full" : "hidden"}
+              <EdgePanelSlot
+                open={leftPanelOpen}
+                width={sidebarWidth}
+                side="left"
               >
-                <Workspace
-                  conn={conn}
-                  landing={landing}
-                  on_home={on_home}
-                  on_tables={show_tables}
-                  on_activity={show_activity}
+                {/* No connection open → the feed shows EVERYTHING (including
+                  failed connect attempts, whose ids match no connection). */}
+                <Sidebar
+                  conn_id=""
+                  tables={null}
+                  active_table={null}
+                  on_open_table={open_table_noop}
+                  show_table_tools={false}
+                  on_refresh={noop}
+                  mode={leftPanelMode}
                 />
+              </EdgePanelSlot>
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <Landing showMark />
               </div>
-            );
-          })
-        )}
+            </>
+          ) : (
+            open.map((conn) => {
+              const is_active = conn.id === active_conn!.id;
+              return (
+                <div
+                  key={conn.id}
+                  className={is_active ? "flex h-full w-full" : "hidden"}
+                >
+                  <Workspace
+                    conn={conn}
+                    landing={landing}
+                    on_home={on_home}
+                    on_tables={show_tables}
+                    on_activity={show_activity}
+                  />
+                </div>
+              );
+            })
+          )}
+        </div>
+        {!WEB && <AssistantDock />}
       </div>
       <ActionBar />
       <CommandPalette />

@@ -90,4 +90,21 @@ describe("useShortcuts", () => {
     press("s", { metaKey: true });
     expect(handler).not.toHaveBeenCalled();
   });
+
+  it("reads a letter from the physical key while Alt is held (macOS Option+B is ∫)", () => {
+    const handler = vi.fn();
+    renderHook(() =>
+      useShortcuts([{ key: "b", mod: true, alt: true, handler }]),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "∫",
+        code: "KeyB",
+        metaKey: true,
+        altKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
 });

@@ -123,6 +123,18 @@ impl DbAdapter for MongoAdapter {
         MongoAdapter::pipeline_run(self, req, run, sink).await
     }
 
+    async fn run_read_only(
+        &self,
+        database: Option<&str>,
+        _schema: Option<&str>,
+        sql: &str,
+        time_ms: Option<u64>,
+        run: Option<&RunHandle>,
+        on_batch: BatchSink<'_>,
+    ) -> DbResult<crate::api::QueryResult> {
+        MongoAdapter::run_read_only(self, database, sql, time_ms, run, on_batch).await
+    }
+
     async fn explain_sql(
         &self,
         database: Option<&str>,

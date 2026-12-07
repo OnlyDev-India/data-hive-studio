@@ -19,3 +19,4 @@ export * from "./sql-builder";
 export * from "./local-connections";
 export * from "./workspace-state";
 export * from "./mysql-charsets";
+export * from "./ai";

@@ -1,8 +1,8 @@
-use tauri::Manager;
+use super::model::{meta_from_input, LocalConnInput, LocalConnMeta, LocalConnectionSecret};
+use crate::secret_store::{self, SecretRecord};
 use std::collections::BTreeMap;
 use std::path::Path;
-use super::model::{LocalConnInput, LocalConnMeta, LocalConnectionSecret, meta_from_input};
-use crate::secret_store::{self, SecretRecord};
+use tauri::Manager;
 
 fn connections_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -41,6 +41,35 @@ fn save_meta_map(
     std::fs::write(path, raw).map_err(|e| e.to_string())
 }
 
+/// Every saved connection, read fresh, for matching an open connection's
+/// target (spec 0030). A file that can't be read gives none.
+pub(crate) fn saved_all(app: &tauri::AppHandle) -> Vec<LocalConnMeta> {
+    load_meta_map(app)
+        .map(|m| m.into_values().collect())
+        .unwrap_or_default()
+}
+
+/// One saved connection by name, for the AI assistant's access level.
+pub(crate) fn saved_meta(
+    app: &tauri::AppHandle,
+    name: &str,
+) -> Result<Option<LocalConnMeta>, String> {
+    Ok(load_meta_map(app)?.remove(name))
+}
+
+/// Sets only the AI access level of a saved connection (spec 0026). `None`
+/// clears it, so the entry follows its label again (spec 0031 AC-2).
+pub(crate) fn set_ai_access(
+    app: &tauri::AppHandle,
+    name: &str,
+    level: Option<crate::ai::settings::AiAccess>,
+) -> Result<(), String> {
+    let mut map = load_meta_map(app)?;
+    let meta = map.get_mut(name).ok_or("unknown_connection")?;
+    meta.ai_access = level;
+    save_meta_map(app, &map)
+}
+
 // ---- Commands ------------------------------------------------------------
 #[tauri::command]
 pub fn list_local_connections(app: tauri::AppHandle) -> Result<Vec<LocalConnMeta>, String> {
@@ -48,7 +77,11 @@ pub fn list_local_connections(app: tauri::AppHandle) -> Result<Vec<LocalConnMeta
 }
 
 /// The SSH fields only count while the tunnel is on.
-fn ssh_field(input: &LocalConnInput, value: &Option<String>, stored: Option<String>) -> Option<String> {
+fn ssh_field(
+    input: &LocalConnInput,
+    value: &Option<String>,
+    stored: Option<String>,
+) -> Option<String> {
     input.ssh_host.as_ref().and(value.clone().or(stored))
 }
 
@@ -103,7 +136,8 @@ pub fn update_local_connection(
     if !map.contains_key(&old_name) {
         return Err("connection not found".into());
     }
-    let meta = meta_from_input(&input)?;
+    let mut meta = meta_from_input(&input)?;
+    meta.ai_access = map.get(&old_name).and_then(|m| m.ai_access);
     let store = secret_store::store(&app)?;
     if meta.remember_secret {
         let existing = store.get(&old_name)?.unwrap_or_default();
@@ -177,7 +211,13 @@ pub fn migrate_local_connections(
         let Ok(meta) = meta_from_input(&input) else {
             continue;
         };
-        store.put(&meta.name, SecretRecord { password: Some(password), ..Default::default() })?;
+        store.put(
+            &meta.name,
+            SecretRecord {
+                password: Some(password),
+                ..Default::default()
+            },
+        )?;
         map.insert(meta.name.clone(), meta);
         migrated += 1;
     }
@@ -193,7 +233,9 @@ mod tests {
         let mut base = serde_json::json!({
             "name": "a", "kind": "postgres", "host": "h", "port": 5432, "user": "u", "database": "d"
         });
-        base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         serde_json::from_value(base).unwrap()
     }
 
@@ -213,7 +255,9 @@ mod tests {
 
     #[test]
     fn new_values_replace_the_stored_ones() {
-        let edit = input(serde_json::json!({ "password": "new", "ssh_host": "jump", "ssh_password": "s2" }));
+        let edit = input(
+            serde_json::json!({ "password": "new", "ssh_host": "jump", "ssh_password": "s2" }),
+        );
         let merged = merged_record(&edit, &stored());
         assert_eq!(merged.password.as_deref(), Some("new"));
         assert_eq!(merged.ssh_password.as_deref(), Some("s2"));

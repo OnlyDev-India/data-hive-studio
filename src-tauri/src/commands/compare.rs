@@ -1,4 +1,6 @@
-use crate::api::{CompareChunk, CompareDataRequest, CompareFileKind, CompareFileSummary, CompareSummary};
+use crate::api::{
+    CompareChunk, CompareDataRequest, CompareFileKind, CompareFileSummary, CompareSummary,
+};
 
 use super::to_err;
 
@@ -29,5 +31,7 @@ pub async fn compare_data_to_file(
     kind: CompareFileKind,
     path: String,
 ) -> Result<CompareFileSummary, String> {
-    crate::db::compare_data_to_file(&request, kind, &path).await.map_err(to_err)
+    crate::db::compare_data_to_file(&request, kind, &path)
+        .await
+        .map_err(to_err)
 }
