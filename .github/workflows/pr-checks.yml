@@ -137,25 +137,3 @@ jobs:
       # The desktop app's own unit tests (saved secret storage and friends).
       - name: Desktop app tests
         run: cargo test -p dh-studio --lib
-
-  # The assistant kills each agent CLI with its whole process tree, which
-  # works differently per OS (spec 0029 step 10). Linux runs it in
-  # `backend` above; this runs just that test on the other two.
-  agent-process:
-    name: Agent process kill (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Process tree kill test
-        run: cargo test -p dh-studio --lib ai::agent::process

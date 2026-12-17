@@ -2,19 +2,23 @@ use super::to_err;
 use crate::api::{ConnectionInfo, DbKind};
 use tauri::AppHandle;
 
-/// Records the saved entry the webview says it connected from: a naming
-/// hint only (spec 0030 AC-2, AC-5). One that does not match the opened
-/// target is dropped with a warning; the connect still succeeds.
-fn with_hint(
+/// Links the opened connection to the saved entry the webview says it came
+/// from (`saved_id`, a hint only: spec 0030 AC-2, spec 0032 AC-7, AC-9) and
+/// sets the `conn_key` and `claim_keys` it returns. A hint that does not
+/// match the opened target is dropped with a warning; the connect still
+/// succeeds. Activity history it claims is saved before returning (AC-8).
+fn link_saved(
     app: &AppHandle,
     res: Result<ConnectionInfo, String>,
-    saved_name: Option<String>,
+    saved_id: Option<String>,
 ) -> Result<ConnectionInfo, String> {
-    if let Ok(info) = &res {
-        let saved = crate::local_connections::saved_all(app);
-        crate::ai::link::accept_hint(&info.id, saved_name, &saved);
+    let info = res?;
+    let saved = crate::local_connections::saved_all(app);
+    let (info, moved) = crate::ai::link::link_saved(info, saved_id, &saved);
+    if moved {
+        crate::activity_store::persist(app);
     }
-    res
+    Ok(info)
 }
 
 /// Open an existing database from raw bytes and register a connection.
@@ -22,7 +26,7 @@ fn with_hint(
 pub async fn connect_postgres(
     app: AppHandle,
     params: crate::db::PgParams,
-    saved_name: Option<String>,
+    saved_id: Option<String>,
 ) -> Result<ConnectionInfo, String> {
     log::info!(
         "connecting to postgres {}:{}/{}",
@@ -31,7 +35,7 @@ pub async fn connect_postgres(
         params.database
     );
     let res = crate::db::connect_postgres(params).await.map_err(to_err);
-    with_hint(&app, res, saved_name)
+    link_saved(&app, res, saved_id)
 }
 
 /// Connect to a MySQL or MariaDB server and register the connection.
@@ -41,7 +45,7 @@ pub async fn connect_mysql(
     app: AppHandle,
     params: crate::db::MySqlParams,
     kind: DbKind,
-    saved_name: Option<String>,
+    saved_id: Option<String>,
 ) -> Result<ConnectionInfo, String> {
     log::info!(
         "connecting to {} {}:{}/{}",
@@ -51,7 +55,7 @@ pub async fn connect_mysql(
         params.database.as_deref().unwrap_or("")
     );
     let res = crate::db::connect_mysql(params, kind).await.map_err(to_err);
-    with_hint(&app, res, saved_name)
+    link_saved(&app, res, saved_id)
 }
 
 /// Connect to a MongoDB server and register the connection.
@@ -59,7 +63,7 @@ pub async fn connect_mysql(
 pub async fn connect_mongodb(
     app: AppHandle,
     params: crate::db::MongoParams,
-    saved_name: Option<String>,
+    saved_id: Option<String>,
 ) -> Result<ConnectionInfo, String> {
     log::info!(
         "connecting to mongodb {}:{}/{}",
@@ -68,7 +72,7 @@ pub async fn connect_mongodb(
         params.database
     );
     let res = crate::db::connect_mongodb(params).await.map_err(to_err);
-    with_hint(&app, res, saved_name)
+    link_saved(&app, res, saved_id)
 }
 
 #[tauri::command]
@@ -86,17 +90,18 @@ pub async fn open_database_path(
     app: AppHandle,
     path: String,
     guard: Option<crate::api::ConnGuard>,
-    saved_name: Option<String>,
+    saved_id: Option<String>,
 ) -> Result<ConnectionInfo, String> {
     let res = crate::db::open_database_path(&path, guard.unwrap_or_default())
         .await
         .map_err(to_err);
-    with_hint(&app, res, saved_name)
+    link_saved(&app, res, saved_id)
 }
 
-/// Remember the real file a connection should save to.
+/// Remember the real file a connection should save to. Returns the updated
+/// info, whose `conn_key` follows the new file (spec 0032 AC-11).
 #[tauri::command]
-pub fn set_database_path(conn_id: String, path: String) -> Result<(), String> {
+pub fn set_database_path(conn_id: String, path: String) -> Result<ConnectionInfo, String> {
     crate::db::set_database_path(&conn_id, &path).map_err(to_err)
 }
 

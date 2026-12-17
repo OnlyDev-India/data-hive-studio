@@ -3,6 +3,12 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalConnMeta {
+    /// Permanent id (a UUID v4, spec 0032 AC-1). Renames and edits keep it;
+    /// everything built up on the connection is filed under `saved:<id>`.
+    /// Older files have none: empty means "mint one", which loading does
+    /// and writes back before the id is handed out.
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     /// "postgres" | "mongodb" | "sqlite"
     pub kind: String,
@@ -167,6 +173,7 @@ fn remembered() -> bool {
 pub(super) fn meta_from_input(input: &LocalConnInput) -> Result<LocalConnMeta, String> {
     let guard = input.guard.clone().normalized()?;
     Ok(LocalConnMeta {
+        id: String::new(),
         name: input.name.clone(),
         kind: input.kind.clone(),
         host: input.host.clone(),
@@ -211,6 +218,14 @@ pub struct LocalConnectionSecret {
 #[cfg(test)]
 mod tests {
     use super::LocalConnMeta;
+
+    #[test]
+    fn older_entries_load_with_no_id() {
+        let raw =
+            r#"{"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"}"#;
+        let meta: LocalConnMeta = serde_json::from_str(raw).unwrap();
+        assert_eq!(meta.id, "");
+    }
 
     #[test]
     fn older_entries_stay_remembered() {

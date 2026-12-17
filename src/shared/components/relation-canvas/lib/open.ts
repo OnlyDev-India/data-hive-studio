@@ -53,7 +53,7 @@ export function actFromDiagram(
     case "compare":
       s.openCompare(conn.id, {
         conn_id: conn.id,
-        conn_key: stableConnKey(conn),
+        conn_key: stableConnKey(conn) ?? "",
         ...(db !== undefined ? { database: db } : {}),
         ...(schema !== undefined ? { schema } : {}),
         table: t.name,

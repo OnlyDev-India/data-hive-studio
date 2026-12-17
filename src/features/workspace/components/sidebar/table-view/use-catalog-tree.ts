@@ -133,7 +133,7 @@ export function useCatalogTree({
     if (!conn_info) return;
     open_compare(conn_id, {
       conn_id,
-      conn_key: stableConnKey(conn_info),
+      conn_key: stableConnKey(conn_info) ?? "",
       ...(database !== undefined ? { database } : {}),
       ...(schema !== undefined ? { schema } : {}),
       table,

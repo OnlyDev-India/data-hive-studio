@@ -155,10 +155,13 @@ async fn info(State(st): State<Shared>) -> Json<Value> {
 }
 
 async fn connect_route(State(st): State<Shared>, Json(body): Json<Value>) -> Response {
+    let kind = body.get("kind").and_then(Value::as_str).unwrap_or_default().to_string();
     let (params, secrets) = match connect::parse(body, st.cfg.read_only) {
         Ok(p) => p,
         Err(e) => return connect_error(e),
     };
+    // The page files grid layouts under this (spec 0032 AC-14).
+    let conn_key = connect::target_key(&params, &kind);
     let opened = match connect::open(params, &secrets).await {
         Ok(o) => o,
         Err(e) => return connect_error(e),
@@ -166,8 +169,10 @@ async fn connect_route(State(st): State<Shared>, Json(body): Json<Value>) -> Res
     let handle = new_handle();
     close_all(st.handles.insert(handle.clone(), opened.adapter));
     match opened.server {
-        Some(server) => Json(json!({"handle": handle, "server": server})).into_response(),
-        None => Json(json!({"handle": handle})).into_response(),
+        Some(server) => {
+            Json(json!({"handle": handle, "server": server, "conn_key": conn_key})).into_response()
+        }
+        None => Json(json!({"handle": handle, "conn_key": conn_key})).into_response(),
     }
 }
 

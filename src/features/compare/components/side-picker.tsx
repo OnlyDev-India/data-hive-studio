@@ -210,7 +210,7 @@ function Pickers({
     if (!conn) return;
     on_change({
       conn_id: conn.id,
-      conn_key: stableConnKey(conn),
+      conn_key: stableConnKey(conn) ?? "",
       ...(engine === "postgres"
         ? { ...(database ? { database } : {}), schema: pg_schema }
         : engine === "mongodb"

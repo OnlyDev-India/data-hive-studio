@@ -148,6 +148,8 @@ function refusalText(status: number, text: string): string | null {
 interface Opened {
   handle: string;
   server?: ServerDescriptor;
+  /** The target key the server built (spec 0032 AC-14). */
+  conn_key?: string;
 }
 
 async function openHandle(details: Record<string, unknown>): Promise<Opened> {
@@ -165,10 +167,10 @@ async function openHandle(details: Record<string, unknown>): Promise<Opened> {
  *  memory so the page can reconnect. */
 export async function webConnect(
   details: Record<string, unknown>,
-): Promise<{ id: string; server?: ServerDescriptor }> {
-  const { handle, server } = await openHandle(details);
+): Promise<{ id: string; server?: ServerDescriptor; conn_key?: string }> {
+  const { handle, server, conn_key } = await openHandle(details);
   entries.set(handle, { details, handle, reconnecting: null });
-  return { id: handle, server };
+  return { id: handle, server, conn_key };
 }
 
 /** The server handle a connection id reaches right now, for a call that

@@ -553,6 +553,10 @@ export interface StudioNotification {
 // Connection parameters for one saved connection (PostgreSQL or MongoDB)
 // persisted in localStorage so double-click reconnect works across restarts.
 export interface SavedConnParams extends ConnGuard {
+  /** The saved entry's permanent id (spec 0032 AC-1), from
+   *  `list_local_connections`. Renames keep it. Absent on recent params and
+   *  in the web build, which has no saved ids. */
+  id?: string;
   /** Optional display name (saved/pinned connections). */
   name?: string;
   /** Which database kind this connection reopens. "documentdb" is stored
@@ -849,6 +853,9 @@ export interface StudioStore {
    *  hydration of both, populated by `hydrateSavedLocal`. Each entry
    *  carries a `kind` (`SavedDbKind`) so it reopens correctly. */
   savedLocal: Record<string, SavedConnParams>;
+  /** True once `hydrateSavedLocal` has filled `savedLocal`. Until then a
+   *  `saved:<id>` key can't be checked against the saved entries. */
+  savedLocalLoaded: boolean;
   /** Load saved connections (+ their passwords) from the backend, migrating
    *  any pre-keychain `localStorage` data on first run. Call once at
    *  startup. No-op in web mode. */
@@ -863,7 +870,9 @@ export interface StudioStore {
   ) => Promise<void>;
   /** Delete a saved local connection. */
   deleteSavedLocal: (name: string) => Promise<void>;
-  /** Pinned ids across sources: 'local:<name>' or 'srv:<profile>:<conn>' ('pg.pins'). */
+  /** Pinned ids: 'local:<id>' for a saved entry (see `savedPinId`; the web
+   *  build has no ids and pins 'local:<name>'), or a retired
+   *  'srv:<profile>:<conn>' ('pg.pinIds'). */
   pins: string[];
   togglePin: (id: string) => void;
   /** Opens the home connection form on step two with these values. `edit`

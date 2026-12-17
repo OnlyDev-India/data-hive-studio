@@ -164,6 +164,44 @@ pub fn clear_matching(conn_key: Option<&str>, conn_id: Option<&str>) {
     });
 }
 
+/// Moves history filed under an older key to `new_key` (spec 0032 AC-8).
+/// Entries `conn_id` itself logged are always refiled under `new_key` (its
+/// connect entry was logged before the desktop linked the key). Then, unless
+/// another session already logged under `new_key` (the claim was taken),
+/// every entry under the first of `claim_keys` that has any is rewritten to
+/// `new_key`. True when anything changed, so the host saves the log.
+pub fn claim(new_key: &str, claim_keys: &[String], conn_id: &str) -> bool {
+    let mut log = LOG.lock().unwrap();
+    let mut changed = false;
+    for e in log.iter_mut().filter(|e| e.conn_id == conn_id) {
+        if e.conn_key.as_deref() != Some(new_key) {
+            e.conn_key = Some(new_key.to_string());
+            changed = true;
+        }
+    }
+    let others = |e: &&mut ActivityEntry| e.conn_id != conn_id;
+    let taken = log
+        .iter_mut()
+        .filter(others)
+        .any(|e| e.conn_key.as_deref() == Some(new_key));
+    if taken {
+        return changed;
+    }
+    let Some(from) = claim_keys.iter().find(|k| {
+        log.iter()
+            .any(|e| e.conn_id != conn_id && e.conn_key.as_deref() == Some(k.as_str()))
+    }) else {
+        return changed;
+    };
+    for e in log.iter_mut().filter(others) {
+        if e.conn_key.as_deref() == Some(from.as_str()) {
+            e.conn_key = Some(new_key.to_string());
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -368,6 +406,61 @@ mod tests {
     /// change is missing it. If this ever stopped deserializing, the entire
     /// saved history would silently vanish on the next launch (activity_store
     /// ::load() treats any parse failure as "nothing saved").
+    fn keyed(conn_id: &str, key: &str) -> ActivityEntry {
+        ActivityEntry {
+            id: 0,
+            ts_ms: 0,
+            conn_id: conn_id.into(),
+            kind: "sql".into(),
+            target: "t".into(),
+            ok: true,
+            rows: 0,
+            duration_ms: 0.0,
+            error: None,
+            sql: None,
+            origin: "user".into(),
+            conn_key: Some(key.into()),
+        }
+    }
+
+    fn keys_of(conn_id_prefix: &str) -> Vec<(String, Option<String>)> {
+        LOG.lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e.conn_id.starts_with(conn_id_prefix))
+            .map(|e| (e.conn_id.clone(), e.conn_key.clone()))
+            .collect()
+    }
+
+    /// Spec 0032 AC-8: history under the first claim key with entries moves
+    /// to the new key, and a second session can't take it again.
+    #[test]
+    fn claim_moves_history_to_the_new_key_once() {
+        let p = "claim-test-";
+        {
+            let mut log = LOG.lock().unwrap();
+            log.push_front(keyed("claim-test-old1", "postgres:orders"));
+            log.push_front(keyed("claim-test-old2", "postgres:orders"));
+            log.push_front(keyed("claim-test-now", "postgres:u@h:5432/orders"));
+        }
+        let claims = vec!["postgres:u@h:5432/orders".to_string(), "postgres:orders".to_string()];
+        // The new session's own connect entry under the target key does
+        // not count as history to claim: the legacy entries are moved.
+        assert!(claim("saved:A", &claims, "claim-test-now"));
+        for (_, k) in keys_of(p) {
+            assert_eq!(k.as_deref(), Some("saved:A"));
+        }
+        // Someone else already logged under saved:B? Then nothing is taken.
+        {
+            let mut log = LOG.lock().unwrap();
+            log.push_front(keyed("claim-test-b1", "saved:B"));
+            log.push_front(keyed("claim-test-x", "sqlite:/claim.db"));
+        }
+        assert!(!claim("saved:B", &["sqlite:/claim.db".to_string()], "claim-test-b2"));
+        assert!(keys_of("claim-test-x").iter().all(|(_, k)| k.as_deref() == Some("sqlite:/claim.db")));
+        LOG.lock().unwrap().retain(|e| !e.conn_id.starts_with(p));
+    }
+
     #[test]
     fn deserializes_pre_origin_entries_as_user() {
         let old_json = r#"[{

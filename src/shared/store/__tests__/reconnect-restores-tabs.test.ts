@@ -1,17 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useStudioStore } from "../store";
 import { tabKey, type StudioTab } from "../tab-utils";
-import {
-  buildWorkspaceSnapshot,
-  stableConnKey,
-} from "../workspace-persistence";
+import { buildWorkspaceSnapshot } from "../workspace-persistence";
 import type { ConnectionInfo } from "../../api/types";
 
 vi.mock("../../api/connection", () => ({ closeConnection: vi.fn() }));
 
-const first: ConnectionInfo = { id: "s1", name: "shop", kind: "postgres" };
-const again: ConnectionInfo = { id: "s2", name: "shop", kind: "postgres" };
-const other: ConnectionInfo = { id: "o1", name: "logs", kind: "postgres" };
+// Rust gives each connection its key (spec 0032); a reconnect gets the same.
+const shop_key = "postgres:u@db:5432/shop";
+const first: ConnectionInfo = {
+  id: "s1",
+  name: "shop",
+  kind: "postgres",
+  conn_key: shop_key,
+};
+const again: ConnectionInfo = {
+  id: "s2",
+  name: "shop",
+  kind: "postgres",
+  conn_key: shop_key,
+};
+const other: ConnectionInfo = {
+  id: "o1",
+  name: "logs",
+  kind: "postgres",
+  conn_key: "postgres:u@db:5432/logs",
+};
 const users: StudioTab = { kind: "table", name: "users", tabId: 1 };
 const query: StudioTab = { kind: "sql", id: 0, conn_id: "s1" };
 
@@ -75,7 +89,7 @@ describe("disconnect then reconnect", () => {
     useStudioStore.getState().closeConn(first.id);
 
     const snap = buildWorkspaceSnapshot(useStudioStore.getState());
-    expect(snap.byConn[stableConnKey(first)]?.workspace.tabs).toHaveLength(2);
+    expect(snap.byConn[first.conn_key ?? ""]?.workspace.tabs).toHaveLength(2);
   });
 
   it("holds back the restored table tabs until a reload", () => {

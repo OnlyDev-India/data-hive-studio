@@ -60,12 +60,17 @@ describe("closeConn", () => {
 });
 
 describe("openConn, same database twice", () => {
-  const pg = (id: string, read_only?: boolean): ConnectionInfo => ({
+  const pg = (
+    id: string,
+    read_only?: boolean,
+    conn_key: string | null = "postgres:app@db.example:5432/orders",
+  ): ConnectionInfo => ({
     id,
     name: "orders",
     kind: "postgres",
     source_path: null,
     read_only,
+    conn_key,
   });
   const params = {
     kind: "postgres" as const,
@@ -102,6 +107,32 @@ describe("openConn, same database twice", () => {
     const open = useStudioStore.getState().open;
     expect(open.map((c) => c.id)).toEqual(["p2", "p1"]);
     expect(open[0].read_only).toBe(true);
+    expect(closeConnection).not.toHaveBeenCalled();
+  });
+
+  // Spec 0032 AC-10: collapsing goes by `conn_key`, not by the target.
+  it("opens two different saved entries for one target side by side", () => {
+    useStudioStore.getState().openConn(pg("p1", false, "saved:a"));
+    useStudioStore.getState().openConn(pg("p2", false, "saved:b"));
+    expect(useStudioStore.getState().open.map((c) => c.id)).toEqual([
+      "p2",
+      "p1",
+    ]);
+    expect(closeConnection).not.toHaveBeenCalled();
+  });
+
+  it("switches to the open session of the same saved entry", () => {
+    useStudioStore.getState().openConn(pg("p1", false, "saved:a"));
+    useStudioStore.getState().openConn(pg("p2", false, "saved:a"));
+    expect(useStudioStore.getState().open.map((c) => c.id)).toEqual(["p1"]);
+    expect(useStudioStore.getState().activeId).toBe("p1");
+    expect(closeConnection).toHaveBeenCalledWith("p2");
+  });
+
+  it("never collapses connections with no key", () => {
+    useStudioStore.getState().openConn(pg("p1", false, null));
+    useStudioStore.getState().openConn(pg("p2", false, null));
+    expect(useStudioStore.getState().open).toHaveLength(2);
     expect(closeConnection).not.toHaveBeenCalled();
   });
 });

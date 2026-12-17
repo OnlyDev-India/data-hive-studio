@@ -1,0 +1,103 @@
+name: Bug report
+description: Something is broken or behaves in a way you did not expect.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please never paste passwords, connection strings with credentials, or private data here.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what you saw. Include any error message exactly as it appeared.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem.
+      placeholder: |
+        1. Connect to a PostgreSQL database
+        2. Open a table and edit a cell
+        3. Click Commit
+        4. See the error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: DH Studio version
+      description: You can find it in Settings, About.
+      placeholder: "0.5.9"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Web build (team server)
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      description: Settings, About shows this too.
+      placeholder: "macOS 15.2, Windows 11, Ubuntu 24.04"
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - One line install script
+        - Download from the Releases page
+        - Built from source
+        - Docker (team server)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: engines
+    attributes:
+      label: Which databases does it happen with?
+      multiple: true
+      options:
+        - SQLite
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+        - MongoDB
+        - Not tied to a database
+
+  - type: input
+    id: db-version
+    attributes:
+      label: Database server version
+      description: If it matters, for example PostgreSQL 16 or MongoDB 7.
+      placeholder: "PostgreSQL 16.4"
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs, anything else
+      description: Drag images in here. Remove any private data first.

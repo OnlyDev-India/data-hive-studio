@@ -91,7 +91,7 @@ export default function Workspace({
   const conn_id = conn.id;
   // Stable across reconnects (unlike conn_id, a fresh id every connect) —
   // scopes the Activity feed to "this database", not just "this session".
-  const conn_key = useMemo(() => stableConnKey(conn), [conn]);
+  const conn_key = useMemo(() => stableConnKey(conn) ?? undefined, [conn]);
 
   // Revision counter so creating/dropping tables reloads sidebar + tabs.
   const [revision, setRevision] = useState(0);

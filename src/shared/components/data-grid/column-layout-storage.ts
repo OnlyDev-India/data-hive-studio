@@ -1,6 +1,7 @@
 /** Persisted column layout for one table/collection — drag-reorder, widths,
- *  pinned/hidden sets, and sort — scoped by connection+database+schema+table
- *  so the same table name in a different database never shares a layout.
+ *  pinned/hidden sets, and sort — scoped by the connection's `conn_key` plus
+ *  database, schema and table (spec 0032 AC-5), so it survives a reconnect
+ *  and the same table name elsewhere never shares a layout.
  *  Mirrors dbx's `dataGridColumnLayoutStorage.ts` shape (versioned, one
  *  localStorage entry per table) rather than a single blob for every table,
  *  so evicting/inspecting one table's layout doesn't touch any other's.
@@ -34,6 +35,52 @@ interface LegacySortShape {
 }
 
 const STORAGE_PREFIX = "dh-studio:grid-layout:";
+/** Keys filed by `conn_key` start with this; older ones were filed by the
+ *  throwaway session id and could never be read back. */
+const V2 = "v2:";
+
+/** The key a table's layout is filed under, or null for a connection with
+ *  no `conn_key` (its layouts last for the life of the grid only). */
+export function columnLayoutKey(
+  conn_key: string | null | undefined,
+  database: string | null | undefined,
+  schema: string | null | undefined,
+  table: string,
+): string | null {
+  if (!conn_key) return null;
+  return `${V2}${conn_key}::${database ?? ""}::${schema ?? ""}::${table}`;
+}
+
+/** Every stored layout key (without the storage prefix) starting with
+ *  `prefix`, removed: a deleted saved entry passes `v2:saved:<id>::`. */
+export function removeColumnLayouts(prefix: string): void {
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(STORAGE_PREFIX + prefix)) doomed.push(k);
+    }
+    for (const k of doomed) localStorage.removeItem(k);
+  } catch {
+    // Storage unavailable: nothing to remove.
+  }
+}
+
+/** One time sweep at startup (spec 0032 AC-8): layouts filed by the old
+ *  session id key are unreachable, so they are deleted. `v2` ones stay. */
+export function sweepLegacyColumnLayouts(): void {
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(STORAGE_PREFIX) && !k.startsWith(STORAGE_PREFIX + V2))
+        doomed.push(k);
+    }
+    for (const k of doomed) localStorage.removeItem(k);
+  } catch {
+    // Storage unavailable: nothing to sweep.
+  }
+}
 
 /** `undefined`/`null` key (e.g. a one-off query result with no stable table
  *  identity) means "don't persist" — every function here is a no-op then. */

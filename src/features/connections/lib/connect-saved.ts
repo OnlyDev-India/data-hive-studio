@@ -30,17 +30,22 @@ import { guardFromForm, guardToForm, isPlainGuard } from "./guard-form";
 /** Runs after a successful connect, before the workspace opens. */
 type BeforeOpen = () => Promise<void>;
 
+/* `savedId` on the connects below: the `id` of the saved entry being opened,
+ * passed only by `connectSaved`. Rust keeps it only when that entry's target
+ * is the one opened (spec 0032 AC-7); the form and Recent list pass none and
+ * Rust finds the entry by target. */
+
 export async function connectPg(
   pg: PgFormValues,
   beforeOpen?: BeforeOpen,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   const st = useStudioStore.getState();
   st.setPgConnecting(true);
   try {
     const params = pgConnectParams(pg);
     const name = pg.name.trim() || undefined;
-    // The name is only Rust's naming hint (spec 0030).
-    const conn = await connectPostgres(params, name);
+    const conn = await connectPostgres(params, savedId);
     st.pushRecentParams(conn.id, { ...params, kind: "postgres", name });
     await beforeOpen?.();
     st.openConn(conn);
@@ -54,14 +59,14 @@ export async function connectMysqlForm(
   my: MySqlFormValues,
   kind: SavedDbKind,
   beforeOpen?: BeforeOpen,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   const st = useStudioStore.getState();
   st.setMysqlConnecting(true);
   try {
     const params = mysqlConnectParams(my);
     const name = my.name.trim() || undefined;
-    const conn = await connectMysql(params, mysqlKindOf(kind), name);
-    // Before openConn: its dedup reads recentParams.
+    const conn = await connectMysql(params, mysqlKindOf(kind), savedId);
     st.pushRecentParams(conn.id, {
       ...params,
       database: params.database ?? "",
@@ -80,14 +85,14 @@ export async function connectMongoForm(
   mongo: MongoFormValues,
   kind: SavedDbKind,
   beforeOpen?: BeforeOpen,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   const st = useStudioStore.getState();
   st.setMongoConnecting(true);
   try {
     const params = mongoConnectParams(mongo);
     const name = mongo.name.trim() || undefined;
-    const conn = await connectMongo(params, name);
-    // Before openConn: its dedup reads recentParams.
+    const conn = await connectMongo(params, savedId);
     st.pushRecentParams(conn.id, { ...params, kind: mongoKindOf(kind), name });
     await beforeOpen?.();
     st.openConn(conn);
@@ -101,11 +106,11 @@ export async function openSqliteFile(
   path: string,
   guard: ConnGuard,
   beforeOpen?: BeforeOpen,
-  savedName?: string,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   const plain = isPlainGuard(guard) ? undefined : guard;
-  const conn = savedName
-    ? await openDatabasePath(path, plain, savedName)
+  const conn = savedId
+    ? await openDatabasePath(path, plain, savedId)
     : plain
       ? await openDatabasePath(path, plain)
       : await openDatabasePath(path);
@@ -125,12 +130,13 @@ export async function connectSaved(
   if (kind === "sqlite") {
     if (!p.source_path) throw new Error("This connection has no file path.");
     const guard = guardFromForm(guardToForm(p));
-    return openSqliteFile(p.source_path, guard, beforeOpen, p.name);
+    return openSqliteFile(p.source_path, guard, beforeOpen, p.id);
   }
-  if (kind === "postgres") return connectPg(pgFormFromSaved(p), beforeOpen);
+  if (kind === "postgres")
+    return connectPg(pgFormFromSaved(p), beforeOpen, p.id);
   if (kind === "mysql" || kind === "mariadb")
-    return connectMysqlForm(mysqlFormFromSaved(p), kind, beforeOpen);
-  return connectMongoForm(mongoFormFromSaved(p), kind, beforeOpen);
+    return connectMysqlForm(mysqlFormFromSaved(p), kind, beforeOpen, p.id);
+  return connectMongoForm(mongoFormFromSaved(p), kind, beforeOpen, p.id);
 }
 
 /** Ask when the password wasn't remembered or isn't saved. */

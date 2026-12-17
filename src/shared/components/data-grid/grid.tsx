@@ -21,6 +21,7 @@ import { GridLoadState } from "./grid-load-state";
 import { GridProvider } from "./grid-context";
 import type { PendingChange } from "./grid-context";
 import { useGridController } from "./grid-controller";
+import { columnLayoutKey } from "./column-layout-storage";
 import { mongo_delete, mongo_insert, mongo_update } from "./mongo-shell";
 import {
   classify,
@@ -274,6 +275,11 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(
   // A read only connection (spec 0007) opens the grid not editable: no staged
   // edits, no add, clone or delete row. The backend refuses those writes too,
   // this just says so up front.
+  // What this connection's column layouts are filed under (spec 0032 AC-5):
+  // its `conn_key`, so they survive a reconnect. None, none saved.
+  const conn_key = useStudioStore(
+    (s) => s.open.find((c) => c.id === conn_id)?.conn_key ?? null,
+  );
   const read_only = useStudioStore(
     (s) => s.open.find((c) => c.id === conn_id)?.read_only ?? false,
   );
@@ -1045,7 +1051,7 @@ export const Grid = forwardRef<GridHandle, GridProps>(function Grid(
     pk_columns,
     conn_id,
     table,
-    layout_key: `${conn_id}::${database ?? ""}::${schema_name ?? ""}::${table}`,
+    layout_key: columnLayoutKey(conn_key, database, schema_name, table),
     kinds: kindsTyped,
     iso_dates: kind === "mongo",
     types: column_types,

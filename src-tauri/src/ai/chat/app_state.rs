@@ -299,6 +299,8 @@ mod tests {
             kind: DbKind::Postgres,
             source_path: None,
             server: None,
+            conn_key: None,
+            claim_keys: Vec::new(),
             guard: ConnGuard {
                 env_label: label.map(str::to_string),
                 ..Default::default()
@@ -367,6 +369,33 @@ mod tests {
                 && !block.contains("secret-host")
                 && !block.contains("secret-user")
         );
+    }
+
+    /// Spec 0032 AC-13: a connection's `conn_key` and `claim_keys` (which
+    /// hold the user and host) never reach the app state the model reads.
+    #[test]
+    fn connection_keys_stay_out_of_the_app_state() {
+        let input = AppStateIn {
+            active_conn_id: Some("k".into()),
+            open: vec![open("k")],
+        };
+        let live = |id: &str| {
+            let mut c = info(id, "shop", None);
+            c.info.conn_key = Some("saved:6f1c2a5e-key".into());
+            c.info.claim_keys = vec![
+                "postgres:secret-user@secret-host:5432/shop".into(),
+                "postgres:shop".into(),
+            ];
+            Some(c)
+        };
+        let p = build(&input, &[], live);
+        let block = render(&p);
+        let debug = format!("{:?}", p.conns);
+        for text in [&block, &debug] {
+            assert!(!text.contains("saved:") && !text.contains("6f1c2a5e"));
+            assert!(!text.contains("secret-host") && !text.contains("secret-user"));
+            assert!(!text.contains("postgres:shop"));
+        }
     }
 
     #[test]

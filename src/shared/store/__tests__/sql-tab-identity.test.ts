@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { tabKey, tabLabel, type StudioTab } from "../tab-utils";
 import { emptyLeaf } from "../pane-layout";
-import { stableConnKey, stampLegacySqlTabs } from "../workspace-persistence";
+import { stampLegacySqlTabs } from "../workspace-persistence";
 import { useStudioStore } from "../store";
 import type { ConnectionInfo } from "../../api/types";
 import type { SavedWorkspace, WorkspaceTabs } from "../types";
@@ -242,12 +242,14 @@ const connA: ConnectionInfo = {
   name: "shop.db",
   kind: "sqlite",
   source_path: "/tmp/shop.db",
+  conn_key: "sqlite:/tmp/shop.db",
 };
 const connB: ConnectionInfo = {
   id: "conn-b",
   name: "blog.db",
   kind: "sqlite",
   source_path: "/tmp/blog.db",
+  conn_key: "sqlite:/tmp/blog.db",
 };
 
 function resetStore() {
@@ -315,7 +317,7 @@ describe("connecting to a target with a workspace saved before SQL tabs carried 
 
   it("restores the editor and its text under the connection it just opened", () => {
     useStudioStore.setState({
-      pendingWorkspaceRestore: { [stableConnKey(connA)]: legacySaved() },
+      pendingWorkspaceRestore: { ["sqlite:/tmp/shop.db"]: legacySaved() },
     });
 
     useStudioStore.getState().openConn(connA);
@@ -332,7 +334,7 @@ describe("connecting to a target with a workspace saved before SQL tabs carried 
 
   it("uses the saved workspace once, so a second connect starts fresh", () => {
     useStudioStore.setState({
-      pendingWorkspaceRestore: { [stableConnKey(connA)]: legacySaved() },
+      pendingWorkspaceRestore: { ["sqlite:/tmp/shop.db"]: legacySaved() },
     });
 
     useStudioStore.getState().openConn(connA);
@@ -342,7 +344,7 @@ describe("connecting to a target with a workspace saved before SQL tabs carried 
 
   it("does not hand another target's saved editor to this connection", () => {
     useStudioStore.setState({
-      pendingWorkspaceRestore: { [stableConnKey(connB)]: legacySaved() },
+      pendingWorkspaceRestore: { [connB.conn_key ?? ""]: legacySaved() },
     });
 
     useStudioStore.getState().openConn(connA);
@@ -350,7 +352,7 @@ describe("connecting to a target with a workspace saved before SQL tabs carried 
     const state = useStudioStore.getState();
     expect(state.workspaces["conn-a"]).toBeUndefined();
     expect(Object.keys(state.pendingWorkspaceRestore)).toEqual([
-      stableConnKey(connB),
+      "sqlite:/tmp/blog.db",
     ]);
   });
 });

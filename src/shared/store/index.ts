@@ -1,4 +1,4 @@
-export { useStudioStore, bootstrapWorkspaceRestore } from "./store";
+export { useStudioStore, bootstrapWorkspaceRestore, savedPinId } from "./store";
 export {
   DEFAULT_PALETTE_KEYWORDS,
   EMPTY_COMPARE_SETUP,

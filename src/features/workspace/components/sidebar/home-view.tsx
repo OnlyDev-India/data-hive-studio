@@ -33,7 +33,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/shared/components/ui/context-menu";
-import { useStudioStore } from "@/shared/store";
+import { savedPinId, useStudioStore } from "@/shared/store";
 import type { SavedConnParams } from "@/shared/store";
 import { isMysqlKind, type ConnGuard, type DbKind } from "@/shared/api";
 import { ConnFlags } from "@/shared/components/env-chip";
@@ -197,7 +197,7 @@ export function HomeView({
       const kind = p.kind || "postgres";
       if (!matches(name) && ![p.database, p.host, p.user].some(matches))
         continue;
-      out.push({ id: `local:${name}`, name, kind, params: p });
+      out.push({ id: savedPinId(name, p), name, kind, params: p });
     }
     return out;
   }, [saved_local, home_query]);
@@ -247,9 +247,12 @@ export function HomeView({
     }[] = [];
     for (const id of pins) {
       if (id.startsWith("local:")) {
-        const name = id.slice(6);
-        const params = saved_local[name];
-        if (!params) continue;
+        // `local:<id>`, or `local:<name>` in the web build (spec 0032).
+        const found = Object.entries(saved_local).find(
+          ([n, p]) => savedPinId(n, p) === id,
+        );
+        if (!found) continue;
+        const [name, params] = found;
         if (home_query && !name.toLowerCase().includes(home_query)) continue;
         const kind = params.kind || "postgres";
         out.push({

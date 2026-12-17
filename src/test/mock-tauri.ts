@@ -18,8 +18,18 @@ export function mockTauriCore() {
     // and tests can drive via `.onmessage(payload)` directly.
   }
 
+  // Saving a connection answers with the saved entry, as Rust does: an id
+  // that follows the entry through renames (spec 0032 AC-1).
+  const invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd !== "save_local_connection" && cmd !== "update_local_connection")
+      return undefined;
+    const input = (args?.input ?? {}) as { name?: string };
+    const name = (args?.oldName as string | undefined) ?? input.name;
+    return { ...input, id: `id-${name}` };
+  });
+
   return {
-    invoke: vi.fn(),
+    invoke,
     Channel: MockChannel,
   };
 }

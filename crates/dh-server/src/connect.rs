@@ -4,8 +4,8 @@
 //! server has no files of the user's to read, and nothing here is ever
 //! written to disk or a log.
 
-use dh_core::api::ServerDescriptor;
-use dh_core::db::{DbAdapter, MongoAdapter, MongoParams, MySqlAdapter, MySqlParams, PgAdapter, PgParams};
+use dh_core::api::{DbKind, ServerDescriptor};
+use dh_core::db::{ConnTarget, DbAdapter, MongoAdapter, MongoParams, MySqlAdapter, MySqlParams, PgAdapter, PgParams};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -121,6 +121,22 @@ pub fn parse(body: Value, force_read_only: bool) -> Result<(Params, Vec<String>)
     Ok((params, secrets))
 }
 
+/// The target key the page files this connection's grid layouts under
+/// (spec 0032 AC-14), built by dh-core's [`ConnTarget::key`] like every
+/// desktop key. `kind` is the request's `kind` (`mysql` or `mariadb` share
+/// one `Params` variant but keep distinct keys).
+pub fn target_key(params: &Params, kind: &str) -> String {
+    let target = match params {
+        Params::Postgres(p) => ConnTarget::server(DbKind::Postgres, &p.host, p.port, &p.user, Some(&p.database), false),
+        Params::Mysql(p) => {
+            let kind = if kind == "mariadb" { DbKind::Mariadb } else { DbKind::Mysql };
+            ConnTarget::server(kind, &p.host, p.port, &p.user, p.database.as_deref(), false)
+        }
+        Params::Mongodb(p) => ConnTarget::server(DbKind::Mongodb, &p.host, p.port, &p.user, Some(&p.database), p.srv),
+    };
+    target.key()
+}
+
 /// Open the pool. Errors have every secret replaced before they leave.
 pub async fn open(params: Params, secrets: &[String]) -> Result<Opened, ConnectError> {
     let plain = |adapter: Arc<dyn DbAdapter>| Opened { adapter, server: None };
@@ -189,6 +205,21 @@ mod tests {
         assert!(parse(pg(), false).is_ok());
         let m = json!({"kind":"mongodb","host":"h","user":"u","password":"pw","database":"d","srv":true});
         assert!(parse(m, false).is_ok());
+    }
+
+    /// Spec 0032 AC-14: the page gets the target key, never one built from
+    /// the display name.
+    #[test]
+    fn the_target_key_names_the_full_target() {
+        let key = |v: Value| {
+            let kind = v["kind"].as_str().unwrap().to_string();
+            target_key(&parse(v, false).unwrap().0, &kind)
+        };
+        assert_eq!(key(pg()), "postgres:u@db:5432/d");
+        assert_eq!(key(my("mysql")), "mysql:u@db:3306/");
+        assert_eq!(key(my("mariadb")), "mariadb:u@db:3306/");
+        let m = json!({"kind":"mongodb","host":"H","port":27017,"user":"u","password":"pw","database":"d","srv":true});
+        assert_eq!(key(m), "mongodb+srv:u@h/d");
     }
 
     fn my(kind: &str) -> Value {

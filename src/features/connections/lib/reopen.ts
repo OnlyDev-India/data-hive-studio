@@ -20,13 +20,11 @@ export async function reopenRecent(conn: ConnectionInfo) {
     // writable just because the app restarted or the connection dropped.
     const guard = connGuardOf(conn);
     const locked = Object.keys(guard).length > 0 ? guard : undefined;
-    // The name it was opened under, as Rust's naming hint (spec 0030).
-    const name = useStudioStore.getState().recentParams[conn.id]?.name;
-    const fresh = name
-      ? await openDatabasePath(conn.source_path, locked, name)
-      : locked
-        ? await openDatabasePath(conn.source_path, locked)
-        : await openDatabasePath(conn.source_path);
+    // No saved entry hint: Rust finds the entry by its file (spec 0032
+    // AC-7), so this lands on the same state as opening the saved entry.
+    const fresh = locked
+      ? await openDatabasePath(conn.source_path, locked)
+      : await openDatabasePath(conn.source_path);
     useStudioStore.getState().openConn(fresh);
   } catch {
     // File may have been moved or deleted; fall through to the home screen.
