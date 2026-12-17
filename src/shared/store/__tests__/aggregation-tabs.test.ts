@@ -1,16 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useStudioStore } from "../store";
 import { tabKey, tabLabel, type StudioTab } from "../tab-utils";
-import {
-  buildWorkspaceSnapshot,
-  stableConnKey,
-} from "../workspace-persistence";
+import { buildWorkspaceSnapshot } from "../workspace-persistence";
 import type { ConnectionInfo } from "../../api/types";
 
 vi.mock("../../api/connection", () => ({ closeConnection: vi.fn() }));
 
-const first: ConnectionInfo = { id: "m1", name: "shop", kind: "mongodb" };
-const again: ConnectionInfo = { id: "m2", name: "shop", kind: "mongodb" };
+const key = "mongodb:u@db:27017/shop";
+const first: ConnectionInfo = {
+  id: "m1",
+  name: "shop",
+  kind: "mongodb",
+  conn_key: key,
+};
+const again: ConnectionInfo = {
+  id: "m2",
+  name: "shop",
+  kind: "mongodb",
+  conn_key: key,
+};
 
 beforeEach(() => {
   useStudioStore.setState({
@@ -81,7 +89,7 @@ describe("aggregation tabs", () => {
 
     const snap = buildWorkspaceSnapshot(useStudioStore.getState());
     expect(
-      snap.byConn[stableConnKey(first)]?.aggregationSetups?.[key]?.stages,
+      snap.byConn[first.conn_key ?? ""]?.aggregationSetups?.[key]?.stages,
     ).toHaveLength(1);
 
     s.closeConn(first.id);

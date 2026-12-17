@@ -1,6 +1,6 @@
 [package]
 name = "dh-studio"
-version = "0.5.8"
+version = "0.5.9"
 description = "DH Studio — a native multi database desktop client"
 authors = ["you"]
 license = ""

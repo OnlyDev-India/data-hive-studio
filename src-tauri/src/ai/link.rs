@@ -1,8 +1,10 @@
 //! Which saved entries set an open connection's AI access (spec 0030). Rust
 //! records each connection's target at connect; every check matches it
 //! against the saved entries and the strictest level wins. The webview's
-//! saved name is only a hint for which entry to report, it never decides a
-//! level. Every path that decides a level for an open connection comes here.
+//! saved entry `id` is only a hint for which entry to report, it never
+//! decides a level. Every path that decides a level for an open connection
+//! comes here. The same verified link picks the `conn_key` a connection's
+//! state is filed under (spec 0032).
 
 use super::access;
 use super::settings::AiAccess;
@@ -59,28 +61,38 @@ pub fn target_of(meta: &LocalConnMeta) -> Option<ConnTarget> {
     ))
 }
 
+/// The saved entries whose target is `target`, none without one.
+fn matching<'a>(target: Option<&ConnTarget>, saved: &'a [LocalConnMeta]) -> Vec<&'a LocalConnMeta> {
+    match target {
+        Some(t) => saved
+            .iter()
+            .filter(|m| target_of(m).as_ref() == Some(t))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 /// The resolution rule, pure: matches by target, strictest level, else the
-/// live label's default; the hint names the entry only when it matches.
+/// live label's default; the hint (a saved entry `id`) names the entry only
+/// when it matches.
 pub fn resolve_with(
     target: Option<&ConnTarget>,
     hint: Option<&str>,
     live_label: Option<&str>,
     saved: &[LocalConnMeta],
 ) -> Resolved {
-    let mut matches: Vec<(String, AiAccess)> = match target {
-        Some(t) => saved
-            .iter()
-            .filter(|m| target_of(m).as_ref() == Some(t))
-            .map(|m| (m.name.clone(), access::effective(m.ai_access, live_label)))
-            .collect(),
-        None => Vec::new(),
-    };
+    let found = matching(target, saved);
+    let mut matches: Vec<(String, AiAccess)> = found
+        .iter()
+        .map(|m| (m.name.clone(), access::effective(m.ai_access, live_label)))
+        .collect();
     matches.sort_by(|a, b| a.0.cmp(&b.0));
     let strictest = matches.iter().min_by_key(|(n, l)| (rank(*l), n.clone()));
     let level = strictest.map_or_else(|| access::label_default(live_label), |(_, l)| *l);
-    let saved_name = match hint {
-        Some(h) if matches.iter().any(|(n, _)| n == h) => Some(h.to_string()),
-        _ => strictest.map(|(n, _)| n.clone()),
+    let hinted = hint.and_then(|h| found.iter().find(|m| m.id == h));
+    let saved_name = match hinted {
+        Some(m) => Some(m.name.clone()),
+        None => strictest.map(|(n, _)| n.clone()),
     };
     Resolved {
         level,
@@ -121,23 +133,80 @@ pub fn resolve(conn_id: &str, saved: &[LocalConnMeta]) -> Option<Resolved> {
     live_conn(conn_id).map(|c| c.resolve(saved))
 }
 
-/// Whether a hint names an entry this connection matches. A hint that does
-/// not is dropped with one warning that names neither host nor user (AC-5).
-pub fn accept_hint(conn_id: &str, hint: Option<String>, saved: &[LocalConnMeta]) {
-    let Some(hint) = hint.filter(|h| !h.trim().is_empty()) else {
-        return;
-    };
+/// Keeps a hint (a saved entry `id`) only when that entry's target is the
+/// one this connection opened. A hint that does not match, or names no
+/// entry, is dropped with one warning that names neither host nor user
+/// (spec 0030 AC-5, spec 0032 AC-9). Returns the kept id.
+pub fn accept_hint(conn_id: &str, hint: Option<String>, saved: &[LocalConnMeta]) -> Option<String> {
+    let hint = hint.filter(|h| !h.trim().is_empty())?;
     let target = crate::db::connection_link(conn_id).and_then(|(t, _)| t);
-    let ok = target.is_some_and(|t| {
-        saved
-            .iter()
-            .any(|m| m.name == hint && target_of(m).as_ref() == Some(&t))
-    });
+    let ok = matching(target.as_ref(), saved).iter().any(|m| m.id == hint);
     if ok {
-        crate::db::set_saved_hint(conn_id, Some(hint));
+        crate::db::set_saved_hint(conn_id, Some(hint.clone()));
+        Some(hint)
     } else {
-        log::warn!("dropped saved name hint {hint:?}: it does not match the opened connection");
+        log::warn!("dropped a saved connection hint: it does not match the opened connection");
+        None
     }
+}
+
+/// The `conn_key` and ordered `claim_keys` for a connection (spec 0032 AC-2,
+/// AC-7), pure. The entry is the hinted one when its target matches, else
+/// the only saved entry on the target; none or several give the target key.
+/// No target gives no key and no claims.
+pub fn resolve_key(
+    target: Option<&ConnTarget>,
+    hint_id: Option<&str>,
+    saved: &[LocalConnMeta],
+    legacy: &str,
+) -> (Option<String>, Vec<String>) {
+    let Some(t) = target else {
+        return (None, Vec::new());
+    };
+    let found = matching(Some(t), saved);
+    let entry = hint_id
+        .and_then(|h| found.iter().find(|m| m.id == h))
+        .or(match found.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        })
+        .filter(|m| !m.id.is_empty());
+    let target_key = t.key();
+    let (key, candidates) = match entry {
+        Some(m) => (format!("saved:{}", m.id), vec![target_key, legacy.to_string()]),
+        None => (target_key, vec![legacy.to_string()]),
+    };
+    let mut claims: Vec<String> = Vec::new();
+    for c in candidates {
+        if c != key && !claims.contains(&c) {
+            claims.push(c);
+        }
+    }
+    (Some(key), claims)
+}
+
+/// Links a just opened connection to its saved entry (spec 0032): keeps a
+/// matching hint, works out its `conn_key` and `claim_keys`, stores the key
+/// in the registry and moves activity history filed under a claim key to it
+/// (AC-8). Returns the info to hand the webview, and whether the activity
+/// log changed (the caller saves it).
+pub fn link_saved(
+    mut info: crate::api::ConnectionInfo,
+    hint: Option<String>,
+    saved: &[LocalConnMeta],
+) -> (crate::api::ConnectionInfo, bool) {
+    let kept = accept_hint(&info.id, hint, saved);
+    let target = crate::db::connection_link(&info.id).and_then(|(t, _)| t);
+    let legacy = crate::db::legacy_key(&info);
+    let (key, claims) = resolve_key(target.as_ref(), kept.as_deref(), saved, &legacy);
+    crate::db::set_conn_key(&info.id, key.clone());
+    let moved = match &key {
+        Some(k) => crate::activity::claim(k, &claims, &info.id),
+        None => false,
+    };
+    info.conn_key = key;
+    info.claim_keys = claims;
+    (info, moved)
 }
 
 #[cfg(test)]
@@ -152,6 +221,7 @@ mod tests {
         level: Option<AiAccess>,
     ) -> LocalConnMeta {
         let mut m: LocalConnMeta = serde_json::from_value(serde_json::json!({
+            "id": format!("id-{name}"),
             "name": name, "kind": kind, "host": host, "port": 5432, "user": "u", "database": db
         }))
         .unwrap();
@@ -188,7 +258,7 @@ mod tests {
                 Some(AiAccess::Off),
             ),
         ];
-        let r = resolve_with(Some(&pg("h", "shop")), Some("Orders"), None, &saved);
+        let r = resolve_with(Some(&pg("h", "shop")), Some("id-Orders"), None, &saved);
         assert_eq!(r.level, AiAccess::Schema);
         assert_eq!(r.saved_name.as_deref(), Some("Orders"));
         assert_eq!(
@@ -231,7 +301,7 @@ mod tests {
     #[test]
     fn no_target_matches_nothing() {
         let saved = [entry("x", "postgres", "h", "shop", Some(AiAccess::Off))];
-        let r = resolve_with(None, Some("x"), None, &saved);
+        let r = resolve_with(None, Some("id-x"), None, &saved);
         assert_eq!(r.level, AiAccess::SchemaResults);
         assert!(r.matches.is_empty());
         assert_eq!(r.saved_name, None);
@@ -282,7 +352,8 @@ mod tests {
             .await
             .unwrap();
 
-        accept_hint(&info.id, Some("loose".into()), &saved);
+        assert_eq!(accept_hint(&info.id, Some("id-loose".into()), &saved), None);
+        assert_eq!(accept_hint(&info.id, Some("id-ghost".into()), &saved), None);
         let r = resolve(&info.id, &saved).unwrap();
         assert_eq!(r.level, AiAccess::Schema, "a wrong hint can't loosen it");
         assert_eq!(
@@ -291,7 +362,10 @@ mod tests {
             "strictest, then name order"
         );
 
-        accept_hint(&info.id, Some("twin".into()), &saved);
+        assert_eq!(
+            accept_hint(&info.id, Some("id-twin".into()), &saved).as_deref(),
+            Some("id-twin")
+        );
         let r = resolve(&info.id, &saved).unwrap();
         assert_eq!(r.saved_name.as_deref(), Some("twin"));
         assert!(r.matches_entry("mine") && !r.matches_entry("loose"));
@@ -315,6 +389,51 @@ mod tests {
         crate::db::set_database_path(&info.id, "/dh-link-test/kept.db").unwrap();
         assert_eq!(resolve(&info.id, &saved).unwrap().level, AiAccess::Off);
         crate::db::close_connection(&info.id).await.unwrap();
+    }
+
+    /// Spec 0032 AC-2, AC-7, AC-9: which key a connection is filed under.
+    #[test]
+    fn resolve_key_prefers_a_matching_hint_then_a_sole_match() {
+        let t = pg("h", "shop");
+        let tk = "postgres:u@h:5432/shop";
+        let one = [entry("A", "postgres", "h", "shop", None), entry("Z", "postgres", "x", "shop", None)];
+        let (k, c) = resolve_key(Some(&t), Some("id-A"), &one, "postgres:shop");
+        assert_eq!(k.as_deref(), Some("saved:id-A"));
+        assert_eq!(c, vec![tk.to_string(), "postgres:shop".to_string()]);
+
+        // A hint for another target's entry falls back to the sole match.
+        let (k, _) = resolve_key(Some(&t), Some("id-Z"), &one, "postgres:shop");
+        assert_eq!(k.as_deref(), Some("saved:id-A"));
+
+        // Two entries on the target and no hint: the target key.
+        let two = [entry("A", "postgres", "h", "shop", None), entry("B", "postgres", "h", "shop", None)];
+        let (k, c) = resolve_key(Some(&t), None, &two, "postgres:shop");
+        assert_eq!(k.as_deref(), Some(tk));
+        assert_eq!(c, vec!["postgres:shop".to_string()]);
+        // ...and a hint picks between them.
+        let (k, _) = resolve_key(Some(&t), Some("id-B"), &two, "postgres:shop");
+        assert_eq!(k.as_deref(), Some("saved:id-B"));
+
+        // No saved entry: the target key.
+        let (k, _) = resolve_key(Some(&t), None, &[], "postgres:shop");
+        assert_eq!(k.as_deref(), Some(tk));
+
+        // No target: nothing.
+        assert_eq!(resolve_key(None, Some("id-A"), &one, "x"), (None, Vec::new()));
+    }
+
+    #[test]
+    fn claim_keys_drop_the_key_and_repeats() {
+        // An unsaved SQLite file: its target key is its legacy key.
+        let t = ConnTarget::file("/a.db");
+        let (k, c) = resolve_key(Some(&t), None, &[], "sqlite:/a.db");
+        assert_eq!(k.as_deref(), Some("sqlite:/a.db"));
+        assert!(c.is_empty());
+        // A saved one claims the shared key once.
+        let f = file_entry("f", "/a.db", AiAccess::Schema);
+        let (k, c) = resolve_key(Some(&t), None, &[f], "sqlite:/a.db");
+        assert_eq!(k.as_deref(), Some("saved:id-f"));
+        assert_eq!(c, vec!["sqlite:/a.db".to_string()]);
     }
 
     #[test]

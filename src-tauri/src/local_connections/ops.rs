@@ -15,6 +15,10 @@ fn load_meta_map(app: &tauri::AppHandle) -> Result<BTreeMap<String, LocalConnMet
     load_meta_map_in(path.parent().expect("connections.json has a folder"))
 }
 
+/// The saved entries in `dir`, each with a permanent id (spec 0032 AC-1).
+/// An entry with no id, or with an id an earlier entry (by name) already
+/// uses, gets a fresh one, and the file is written back before this
+/// returns, so no id that is not on disk is ever handed out.
 fn load_meta_map_in(dir: &Path) -> Result<BTreeMap<String, LocalConnMeta>, String> {
     let path = dir.join("connections.json");
     if !path.exists() {
@@ -24,7 +28,36 @@ fn load_meta_map_in(dir: &Path) -> Result<BTreeMap<String, LocalConnMeta>, Strin
     if raw.trim().is_empty() {
         return Ok(BTreeMap::new());
     }
-    serde_json::from_str(&raw).map_err(|e| e.to_string())
+    let mut map: BTreeMap<String, LocalConnMeta> =
+        serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    if mint_ids(&mut map) {
+        save_meta_map_in(dir, &map)?;
+    }
+    Ok(map)
+}
+
+/// Gives every entry a unique id, in name order: a missing id or a repeat
+/// of one already seen gets a new UUID. True when anything changed.
+fn mint_ids(map: &mut BTreeMap<String, LocalConnMeta>) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut changed = false;
+    for meta in map.values_mut() {
+        if meta.id.trim().is_empty() || seen.contains(&meta.id) {
+            meta.id = new_id();
+            changed = true;
+        }
+        seen.insert(meta.id.clone());
+    }
+    changed
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+fn save_meta_map_in(dir: &Path, map: &BTreeMap<String, LocalConnMeta>) -> Result<(), String> {
+    let raw = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("connections.json"), raw).map_err(|e| e.to_string())
 }
 
 /// Names of the connections saved in `dir`, for the secret store.
@@ -37,8 +70,7 @@ fn save_meta_map(
     map: &BTreeMap<String, LocalConnMeta>,
 ) -> Result<(), String> {
     let path = connections_path(app)?;
-    let raw = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-    std::fs::write(path, raw).map_err(|e| e.to_string())
+    save_meta_map_in(path.parent().expect("connections.json has a folder"), map)
 }
 
 /// Every saved connection, read fresh, for matching an open connection's
@@ -90,7 +122,10 @@ pub fn save_local_connection(
     app: tauri::AppHandle,
     input: LocalConnInput,
 ) -> Result<LocalConnMeta, String> {
-    let meta = meta_from_input(&input)?;
+    let mut map = load_meta_map(&app)?;
+    let mut meta = meta_from_input(&input)?;
+    // Saving over an entry of the same name keeps its id (spec 0032 AC-1).
+    meta.id = map.get(&meta.name).map_or_else(new_id, |m| m.id.clone());
     let store = secret_store::store(&app)?;
     if meta.remember_secret {
         let password = input
@@ -106,7 +141,6 @@ pub fn save_local_connection(
     } else {
         store.remove(&meta.name)?;
     }
-    let mut map = load_meta_map(&app)?;
     map.insert(meta.name.clone(), meta.clone());
     save_meta_map(&app, &map)?;
     Ok(meta)
@@ -137,7 +171,10 @@ pub fn update_local_connection(
         return Err("connection not found".into());
     }
     let mut meta = meta_from_input(&input)?;
-    meta.ai_access = map.get(&old_name).and_then(|m| m.ai_access);
+    let old = map.get(&old_name).expect("checked above");
+    meta.ai_access = old.ai_access;
+    // A rename or an edit keeps the entry's id (spec 0032 AC-3).
+    meta.id = old.id.clone();
     let store = secret_store::store(&app)?;
     if meta.remember_secret {
         let existing = store.get(&old_name)?.unwrap_or_default();
@@ -208,9 +245,10 @@ pub fn migrate_local_connections(
         };
         // Entries from before labels existed carry no guard, so this only
         // skips an entry whose label or colour is invalid.
-        let Ok(meta) = meta_from_input(&input) else {
+        let Ok(mut meta) = meta_from_input(&input) else {
             continue;
         };
+        meta.id = new_id();
         store.put(
             &meta.name,
             SecretRecord {
@@ -245,6 +283,83 @@ mod tests {
             ssh_password: Some("sp".into()),
             ssh_key_passphrase: Some("kp".into()),
         }
+    }
+
+    fn temp_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("dh-saved-ids-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Spec 0032 AC-1: an older file loads with ids, writes them, and the
+    /// next load hands out the same ones.
+    #[test]
+    fn older_files_get_ids_written_back_once() {
+        let dir = temp_dir();
+        let raw = serde_json::json!({
+            "a": {"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"},
+            "b": {"name":"b","kind":"sqlite","host":"","port":0,"user":"","database":"","source_path":"/x.db"}
+        });
+        std::fs::write(dir.join("connections.json"), raw.to_string()).unwrap();
+        let first = load_meta_map_in(&dir).unwrap();
+        let (a, b) = (first["a"].id.clone(), first["b"].id.clone());
+        assert!(uuid::Uuid::parse_str(&a).is_ok() && uuid::Uuid::parse_str(&b).is_ok());
+        assert_ne!(a, b);
+        let on_disk = std::fs::read_to_string(dir.join("connections.json")).unwrap();
+        assert!(on_disk.contains(&a) && on_disk.contains(&b));
+        let second = load_meta_map_in(&dir).unwrap();
+        assert_eq!(second["a"].id, a);
+        assert_eq!(second["b"].id, b);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A repeated id (a hand edited file) is replaced on the entry that
+    /// sorts later by name; the first keeps it.
+    #[test]
+    fn duplicate_ids_are_repaired_on_the_later_entry() {
+        let dir = temp_dir();
+        let raw = serde_json::json!({
+            "b": {"id":"same","name":"b","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"},
+            "a": {"id":"same","name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"}
+        });
+        std::fs::write(dir.join("connections.json"), raw.to_string()).unwrap();
+        let map = load_meta_map_in(&dir).unwrap();
+        assert_eq!(map["a"].id, "same");
+        assert_ne!(map["b"].id, "same");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Ids already unique are never rewritten, so a plain load doesn't write.
+    #[test]
+    fn unique_ids_are_left_alone() {
+        let mut map = BTreeMap::new();
+        for (n, id) in [("a", "1"), ("b", "2")] {
+            let mut m: LocalConnMeta = serde_json::from_value(serde_json::json!({
+                "id": id, "name": n, "kind":"postgres","host":"h","port":5432,"user":"u","database":"d"
+            }))
+            .unwrap();
+            m.name = n.into();
+            map.insert(n.to_string(), m);
+        }
+        assert!(!mint_ids(&mut map));
+    }
+
+    /// A load that can't write the minted ids back fails rather than hand
+    /// out ids that aren't on disk.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_write_back_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir();
+        let raw = serde_json::json!({
+            "a": {"name":"a","kind":"postgres","host":"h","port":5432,"user":"u","database":"d"}
+        });
+        let file = dir.join("connections.json");
+        std::fs::write(&file, raw.to_string()).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(load_meta_map_in(&dir).is_err());
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

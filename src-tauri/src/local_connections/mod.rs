@@ -5,10 +5,11 @@
 //! in the app-data dir. Passwords and SSH secrets live in the encrypted
 //! `secret_store`, joined to the metadata by connection name.
 //!
-//! Connections are keyed by their display `name`, matching how the frontend
-//! already keyed `savedLocal` before this module existed (see
-//! `src/shared/store/store.ts`) — renames move the secret record inside
-//! `update_local_connection` rather than introducing a separate stable id.
+//! The file and the secret store are keyed by display `name`, matching how
+//! the frontend keys `savedLocal` (see `src/shared/store/store.ts`); renames
+//! move the secret record inside `update_local_connection`. Each entry also
+//! carries a permanent `id` (spec 0032) that renames keep, which is what a
+//! connection's tabs, layouts and history are filed under.
 
 mod model;
 mod ops;

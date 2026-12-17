@@ -62,7 +62,7 @@ export async function openTool(a: ToolArgs): Promise<AppActionAnswer> {
         table
           ? {
               conn_id: a.conn_id,
-              conn_key: stableConnKey(conn),
+              conn_key: stableConnKey(conn) ?? "",
               database: pg || mongo ? database : undefined,
               schema: pg ? schema : undefined,
               table,

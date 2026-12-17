@@ -29,11 +29,46 @@ import { workspaceActions } from "./workspace";
 import { tableDialogActions } from "./table-dialogs";
 import { libraryActions } from "./library";
 import {
-  clearLayoutsFor,
+  clearStateFor,
   loadPendingWorkspaceRestores,
   scheduleWorkspaceSave,
-  stableKeyOfSaved,
 } from "./workspace-persistence";
+import {
+  removeColumnLayouts,
+  sweepLegacyColumnLayouts,
+} from "@/shared/components/data-grid/column-layout-storage";
+
+/** The pin id of a saved entry: `local:<id>` (spec 0032), or `local:<name>`
+ *  in the web build, which has no saved ids. */
+export function savedPinId(name: string, params: SavedConnParams): string {
+  return `local:${params.id ?? name}`;
+}
+
+function writePins(pins: string[]) {
+  try {
+    localStorage.setItem("pg.pinIds", JSON.stringify(pins));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Pins saved as `local:<name>` become `local:<id>` once ids are known
+ *  (spec 0032 AC-8). `srv:` pins and unknown names are left alone. Returns
+ *  `pins` itself when nothing changed. */
+export function migratePins(
+  pins: string[],
+  saved: Record<string, SavedConnParams>,
+): string[] {
+  let changed = false;
+  const next = pins.map((p) => {
+    if (!p.startsWith("local:")) return p;
+    const id = saved[p.slice("local:".length)]?.id;
+    if (!id) return p;
+    changed = true;
+    return `local:${id}`;
+  });
+  return changed ? next : pins;
+}
 
 export function secretNoticeText(notice: SecretStoreNotice): {
   title: string;
@@ -437,9 +472,10 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
         // localStorage instead (`web-connections.ts`), with the password
         // only for connections that ask to remember it.
         savedLocal: {},
+        savedLocalLoaded: false,
         async hydrateSavedLocal() {
           if (WEB) {
-            set({ savedLocal: readWebConnections() });
+            set({ savedLocal: readWebConnections(), savedLocalLoaded: true });
             return;
           }
           try {
@@ -477,7 +513,11 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
                 secret_missing,
               };
             }
-            set({ savedLocal: next });
+            set((s) => {
+              const pins = migratePins(s.pins, next);
+              if (pins !== s.pins) writePins(pins);
+              return { savedLocal: next, savedLocalLoaded: true, pins };
+            });
           } catch {
             /* backend not ready yet — leave savedLocal empty rather than crash */
           }
@@ -501,9 +541,12 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
             });
             return;
           }
-          await apiSaveLocalConnection({ ...params, name });
+          const meta = await apiSaveLocalConnection({ ...params, name });
           set((s) => ({
-            savedLocal: { ...s.savedLocal, [name]: { ...params, name } },
+            savedLocal: {
+              ...s.savedLocal,
+              [name]: { ...params, name, id: meta.id },
+            },
           }));
         },
         async updateSavedLocal(oldName, name, params) {
@@ -528,29 +571,22 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
             });
             return;
           }
-          await apiUpdateLocalConnection(oldName, { ...params, name });
+          // The entry keeps its id, so its pin and everything filed under
+          // `saved:<id>` follow the rename with nothing to patch (spec 0032
+          // AC-3).
+          const meta = await apiUpdateLocalConnection(oldName, {
+            ...params,
+            name,
+          });
           set((s) => {
             const next = { ...s.savedLocal };
             delete next[oldName];
-            next[name] = { ...params, name };
-            let pin_next = s.pins;
-            if (s.pins.includes(`local:${oldName}`)) {
-              pin_next = s.pins.map((p) =>
-                p === `local:${oldName}` ? `local:${name}` : p,
-              );
-              try {
-                localStorage.setItem("pg.pinIds", JSON.stringify(pin_next));
-              } catch {
-                /* storage unavailable */
-              }
-            }
-            return { savedLocal: next, pins: pin_next };
+            next[name] = { ...params, name, id: meta.id };
+            return { savedLocal: next };
           });
         },
         async deleteSavedLocal(name) {
           const saved = get().savedLocal[name];
-          const layouts = (s: StudioStore) =>
-            saved ? clearLayoutsFor(s, stableKeyOfSaved(saved)) : {};
           if (WEB) {
             set((s) => {
               const next = { ...s.savedLocal };
@@ -559,19 +595,25 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
               return {
                 savedLocal: next,
                 pins: s.pins.filter((p) => p !== `local:${name}`),
-                ...layouts(s),
               };
             });
             return;
           }
           await apiDeleteLocalConnection(name);
+          // Read before the entry is removed: what it filed is dropped with
+          // it, its activity history stays (spec 0032 AC-12).
+          const key = saved?.id ? `saved:${saved.id}` : null;
+          if (key) removeColumnLayouts(`v2:${key}::`);
           set((s) => {
             const next = { ...s.savedLocal };
             delete next[name];
+            const pin = saved ? savedPinId(name, saved) : null;
+            const pins = s.pins.filter((p) => p !== pin);
+            if (pins.length !== s.pins.length) writePins(pins);
             return {
               savedLocal: next,
-              pins: s.pins.filter((p) => p !== `local:${name}`),
-              ...layouts(s),
+              pins,
+              ...(key ? clearStateFor(s, key) : {}),
             };
           });
         },
@@ -588,11 +630,7 @@ export const useStudioStore: UseBoundStore<StoreApi<StudioStore>> =
             const next = s.pins.includes(id)
               ? s.pins.filter((p) => p !== id)
               : [...s.pins, id];
-            try {
-              localStorage.setItem("pg.pinIds", JSON.stringify(next));
-            } catch {
-              /* storage unavailable */
-            }
+            writePins(next);
             return { pins: next };
           });
         },
@@ -692,6 +730,7 @@ useStudioStore.subscribe((state) => {
  *  saved workspace snapshot into `pendingWorkspaceRestore`, where `openConn`
  *  will claim entries as matching connections are (manually) reopened. */
 export async function bootstrapWorkspaceRestore(): Promise<void> {
+  sweepLegacyColumnLayouts();
   const byConn = await loadPendingWorkspaceRestores();
   if (Object.keys(byConn).length > 0) {
     useStudioStore.getState().setPendingWorkspaceRestore(byConn);

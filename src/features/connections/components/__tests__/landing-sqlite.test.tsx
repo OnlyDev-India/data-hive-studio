@@ -28,6 +28,7 @@ import { useConnectionDrafts } from "../../lib/drafts";
 import { connectSaved } from "../../lib/connect-saved";
 
 const saved_file = {
+  id: "id-orders",
   name: "Orders",
   kind: "sqlite" as const,
   host: "",
@@ -192,16 +193,17 @@ describe("Landing, SQLite", () => {
 describe("connectSaved, SQLite", () => {
   it("opens a saved file directly, keeping its read only flag", async () => {
     await connectSaved("sqlite", { ...saved_file, read_only: true });
+    // The saved entry's id is the hint (spec 0032 AC-7).
     expect(openDatabasePath).toHaveBeenCalledWith(
       "/d/app.db",
       { read_only: true },
-      "Orders",
+      "id-orders",
     );
     await connectSaved("sqlite", saved_file);
     expect(openDatabasePath.mock.calls[1]).toEqual([
       "/d/app.db",
       undefined,
-      "Orders",
+      "id-orders",
     ]);
   });
 });

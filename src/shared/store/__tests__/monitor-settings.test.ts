@@ -8,7 +8,9 @@ import { savedWorkspaceOf } from "../workspace-persistence";
 
 describe("normalizeMonitorSettings (spec 0025, AC-2)", () => {
   it("fills defaults for an older snapshot with nothing saved", () => {
-    expect(normalizeMonitorSettings(undefined)).toEqual(DEFAULT_MONITOR_SETTINGS);
+    expect(normalizeMonitorSettings(undefined)).toEqual(
+      DEFAULT_MONITOR_SETTINGS,
+    );
     expect(DEFAULT_MONITOR_SETTINGS).toEqual({
       refresh_ms: 2000,
       slow_ms: 5000,
@@ -17,11 +19,15 @@ describe("normalizeMonitorSettings (spec 0025, AC-2)", () => {
   });
 
   it("loads an unknown rate as 2 seconds and clamps the slow limit", () => {
-    expect(normalizeMonitorSettings({ refresh_ms: 3000 }).refresh_ms).toBe(2000);
+    expect(normalizeMonitorSettings({ refresh_ms: 3000 }).refresh_ms).toBe(
+      2000,
+    );
     expect(normalizeMonitorSettings({ refresh_ms: 0 }).refresh_ms).toBe(0);
     expect(normalizeMonitorSettings({ slow_ms: 10 }).slow_ms).toBe(500);
     expect(normalizeMonitorSettings({ slow_ms: 9e9 }).slow_ms).toBe(3_600_000);
-    expect(normalizeMonitorSettings({ show_idle: "yes" }).show_idle).toBe(false);
+    expect(normalizeMonitorSettings({ show_idle: "yes" }).show_idle).toBe(
+      false,
+    );
   });
 });
 
@@ -48,7 +54,9 @@ describe("the monitor tab and its settings in the store", () => {
   });
 
   it("saves the settings with the workspace, even with no tabs open (AC-2)", () => {
-    useStudioStore.getState().setMonitorSettings(conn.id, { refresh_ms: 10000 });
+    useStudioStore
+      .getState()
+      .setMonitorSettings(conn.id, { refresh_ms: 10000 });
     const saved = savedWorkspaceOf(useStudioStore.getState(), conn);
     expect(saved?.monitorSettings).toEqual({
       refresh_ms: 10000,

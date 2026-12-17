@@ -1,4 +1,4 @@
-import type { ConnectionInfo } from "../api/types";
+import type { ConnectionInfo, TableRef } from "../api/types";
 import { loadWorkspaceState, saveWorkspaceState } from "../api/workspace-state";
 import { tabKey, type StudioTab } from "./tab-utils";
 import { DEFAULT_WORKSPACE } from "./workspace";
@@ -8,65 +8,81 @@ import {
   type AggregationSetup,
   type QueryBuilderSetup,
   type CompareSetup,
-  type SavedConnParams,
   type SavedWorkspace,
   type StudioStore,
 } from "./types";
 
 /** Identity a connection's saved workspace is filed under — NEVER the
- *  runtime `conn_id` (a fresh UUID every connect, per
- *  `crates/dh-core/src/db/mod.rs`'s `open_database`/`connect_postgres`/etc.
- *  — it can't survive a restart or even a manual disconnect/reconnect).
- *  `source_path` is the most precise identity available for a file-based
- *  SQLite connection; everything else falls back to kind+name, which is
- *  what the connect dialogs already treat as "the same target" for
- *  duplicate-tab detection (see `connections.ts`'s `sameConnectionTarget`). */
+ *  runtime `conn_id` (a fresh UUID every connect). It is the `conn_key`
+ *  Rust worked out at connect (spec 0032): `saved:<id>` for a saved entry,
+ *  else the full target. `null` means "file nothing" (a database with no
+ *  file yet). TypeScript never builds a key from connection fields. */
 export function stableConnKey(
-  conn: Pick<ConnectionInfo, "kind" | "name" | "source_path">,
-): string {
-  if (conn.kind === "sqlite" && conn.source_path) {
-    return `sqlite:${conn.source_path}`;
-  }
-  return `${conn.kind}:${conn.name}`;
+  conn: Pick<ConnectionInfo, "conn_key">,
+): string | null {
+  return conn.conn_key ?? null;
 }
 
-/** The `stableConnKey` of the connection a saved entry opens. A blank
- *  Postgres database connects to `postgres` (see `pgConnectParams`),
- *  DocumentDB connects as `mongodb`, and a MySQL connection with no database
- *  is named `user@host` (spec 0025). */
-export function stableKeyOfSaved(
-  params: Pick<
-    SavedConnParams,
-    "kind" | "database" | "source_path" | "user" | "host"
-  >,
-): string {
-  switch (params.kind) {
-    case "sqlite":
-      return `sqlite:${params.source_path ?? ""}`;
-    case "postgres":
-      return `postgres:${params.database.trim() || "postgres"}`;
-    case "mysql":
-    case "mariadb":
-      return `${params.kind}:${params.database.trim() || `${params.user}@${params.host}`}`;
-    default:
-      return `mongodb:${params.database.trim()}`;
-  }
+/** The key a connection's state is filed under right now, or null to file
+ *  nothing: its `conn_key`, unless that names a saved entry that no longer
+ *  exists (deleted while its session stayed open, spec 0032 AC-12). Only
+ *  checked once saved entries have loaded. */
+export function fileKeyOf(
+  state: Pick<StudioStore, "savedLocal" | "savedLocalLoaded">,
+  conn: Pick<ConnectionInfo, "conn_key">,
+): string | null {
+  const key = stableConnKey(conn);
+  if (!key || !key.startsWith("saved:") || !state.savedLocalLoaded) return key;
+  const id = key.slice("saved:".length);
+  return Object.values(state.savedLocal).some((p) => p.id === id) ? key : null;
 }
 
-/** State with every diagram layout filed under `key` dropped, both pending
- *  and on open connections. Tabs are left alone. */
-export function clearLayoutsFor(
+/** Which pending entry a connection takes over (spec 0032 AC-6, AC-8): the
+ *  one under its own `conn_key`, else the first of its `claim_keys` that has
+ *  one. `null` with nothing to claim. */
+export function claimKeyOf(
+  pending: Record<string, SavedWorkspace>,
+  conn: Pick<ConnectionInfo, "conn_key" | "claim_keys">,
+): string | null {
+  if (!conn.conn_key) return null;
+  for (const k of [conn.conn_key, ...(conn.claim_keys ?? [])])
+    if (pending[k]) return k;
+  return null;
+}
+
+/** `saved` with every compare side that pointed at one of `from` pointed at
+ *  `to` instead, so a claimed workspace's compare tabs still find their own
+ *  connection under its new key. */
+export function rekeyCompareRefs(
+  saved: SavedWorkspace,
+  from: readonly string[],
+  to: string,
+): SavedWorkspace {
+  if (!saved.compareSetups) return saved;
+  const fix = (ref: TableRef | null): TableRef | null =>
+    ref && from.includes(ref.conn_key) ? { ...ref, conn_key: to } : ref;
+  return {
+    ...saved,
+    compareSetups: Object.fromEntries(
+      Object.entries(saved.compareSetups).map(([k, v]) => [
+        k,
+        { ...v, left: fix(v.left), right: fix(v.right) },
+      ]),
+    ),
+  };
+}
+
+/** State with everything filed under `key` dropped (spec 0032 AC-12): its
+ *  pending workspace, and the diagram layouts of any open session of it.
+ *  The open session's tabs stay until it is closed. */
+export function clearStateFor(
   state: StudioStore,
   key: string,
 ): Pick<StudioStore, "pendingWorkspaceRestore" | "relationLayouts"> {
   let { pendingWorkspaceRestore, relationLayouts } = state;
-  const pending = pendingWorkspaceRestore[key];
-  if (pending?.relationLayouts) {
-    const rest = { ...pending };
-    delete rest.relationLayouts;
-    pendingWorkspaceRestore = { ...pendingWorkspaceRestore, [key]: rest };
-    // Kept alive only by its layouts: nothing is left to restore.
-    if (rest.workspace.tabs.length === 0) delete pendingWorkspaceRestore[key];
+  if (pendingWorkspaceRestore[key]) {
+    pendingWorkspaceRestore = { ...pendingWorkspaceRestore };
+    delete pendingWorkspaceRestore[key];
   }
   for (const conn of state.open) {
     if (stableConnKey(conn) !== key || !relationLayouts[conn.id]) continue;
@@ -195,11 +211,7 @@ export function savedWorkspaceOf(
   state: StudioStore,
   conn: ConnectionInfo,
 ): SavedWorkspace | null {
-  // A SQLite with no file yet would share its key with every temp database.
-  const layouts =
-    conn.kind === "sqlite" && !conn.source_path
-      ? undefined
-      : state.relationLayouts[conn.id];
+  const layouts = state.relationLayouts[conn.id];
   const relationLayouts =
     layouts && Object.keys(layouts).length > 0 ? layouts : undefined;
   const monitorSettings = state.monitorSettings[conn.id];
@@ -260,8 +272,10 @@ export function buildWorkspaceSnapshot(
     ...state.pendingWorkspaceRestore,
   };
   for (const conn of state.open) {
+    const key = fileKeyOf(state, conn);
+    if (!key) continue;
     const saved = savedWorkspaceOf(state, conn);
-    if (saved) byConn[stableConnKey(conn)] = saved;
+    if (saved) byConn[key] = saved;
   }
   return { version: 1, byConn };
 }
