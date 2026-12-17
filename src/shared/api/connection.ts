@@ -34,17 +34,19 @@ export async function openDatabase(
 export async function openDatabasePath(
   path: string,
   guard?: ConnGuard,
-  savedName?: string,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
-  return invoke("open_database_path", { path, guard, savedName });
+  return invoke("open_database_path", { path, guard, savedId });
 }
 
 /** Remember the real file a connection should save to (set after the first
- * time a freshly-created database is exported). */
+ * time a freshly-created database is exported). Returns the updated
+ * connection: an unsaved one's `conn_key` follows the new file (spec 0032
+ * AC-11), so put it back in the store with `updateConn`. */
 export async function setDatabasePath(
   connId: string,
   path: string,
-): Promise<void> {
+): Promise<ConnectionInfo> {
   return invoke("set_database_path", { connId, path });
 }
 
@@ -100,15 +102,16 @@ export interface PgConnectParams extends ConnGuard {
 }
 
 /** Connect to a PostgreSQL server (adapter installed in the home sidebar).
- *  `savedName`: the saved entry this connect opens, if any. Rust treats it as
- *  a naming hint only (spec 0030): it never sets an AI access level, and one
- *  that doesn't match the opened target is dropped. */
+ *  `savedId`: the `id` of the saved entry this connect opens, if any. Rust
+ *  treats it as a hint only (spec 0030, spec 0032 AC-7): it is kept only
+ *  when that entry's target is the one opened, then names the entry and
+ *  picks its `conn_key`; it never sets an AI access level. */
 export async function connectPostgres(
   params: PgConnectParams,
-  savedName?: string,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   if (WEB) return webOpen("postgres", params);
-  return invoke("connect_postgres", { params, savedName });
+  return invoke("connect_postgres", { params, savedId });
 }
 
 /** Parameters for connecting to a MySQL or MariaDB server (spec 0025). The
@@ -125,10 +128,10 @@ export interface MySqlConnectParams extends Omit<PgConnectParams, "database"> {
 export async function connectMysql(
   params: MySqlConnectParams,
   kind: "mysql" | "mariadb",
-  savedName?: string,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   if (WEB) return webOpen(kind, params);
-  return invoke("connect_mysql", { params, kind, savedName });
+  return invoke("connect_mysql", { params, kind, savedId });
 }
 
 /** Parameters for connecting to a MongoDB server. */
@@ -161,14 +164,14 @@ export interface MongoConnectParams extends ConnGuard {
   ssh?: SshConnectParams;
 }
 
-/** Connect to a MongoDB server and register the connection. `savedName`:
- *  the naming hint, as for `connectPostgres`. */
+/** Connect to a MongoDB server and register the connection. `savedId`:
+ *  the saved entry hint, as for `connectPostgres`. */
 export async function connectMongo(
   params: MongoConnectParams,
-  savedName?: string,
+  savedId?: string,
 ): Promise<ConnectionInfo> {
   if (WEB) return webOpen("mongodb", params);
-  return invoke("connect_mongodb", { params, savedName });
+  return invoke("connect_mongodb", { params, savedId });
 }
 
 /** Web build: send the details to the server once and get a connection back.
@@ -184,9 +187,11 @@ async function webOpen(
     details.ssh = { host: ssh.host, port: ssh.port, user: ssh.user };
     details.ssh_password = ssh.password;
   }
-  const { id, server } = await webConnect(details);
+  const { id, server, conn_key } = await webConnect(details);
   return {
     id,
+    // The target key the server built (spec 0032 AC-14).
+    conn_key: conn_key ?? null,
     // A MySQL connection with no database is named `user@host`, as on the
     // desktop app, so it never keys on an empty name.
     name: params.database?.trim() || `${params.user}@${params.host}`,

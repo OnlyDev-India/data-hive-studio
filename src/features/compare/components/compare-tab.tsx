@@ -70,13 +70,19 @@ export function CompareTab({
     useStudioStore((s) => s.compareTabs[tab_key]) ?? EMPTY_COMPARE_SETUP;
   const setCompareSetup = useStudioStore((s) => s.setCompareSetup);
   const open = useStudioStore((s) => s.open);
+  const saved_local = useStudioStore((s) => s.savedLocal);
 
   const left_conn = resolve_ref(setup.left, open);
   const right_conn = resolve_ref(setup.right, open);
 
   // Any engine while both sides are empty; otherwise the other side's.
   const candidates = (other: TableRef | null) => {
-    const engine = other ? ref_engine(other) : null;
+    const other_conn = resolve_ref(other, open);
+    const engine = other_conn
+      ? engine_of(other_conn.kind)
+      : other
+        ? ref_engine(other, saved_local)
+        : null;
     return open.filter((c) => !engine || engine_of(c.kind) === engine);
   };
 
@@ -108,7 +114,11 @@ export function CompareTab({
     if (!cur?.[side]) return;
     setCompareSetup(tab_key, {
       ...cur,
-      [side]: { ...cur[side], conn_id: conn.id, conn_key: stableConnKey(conn) },
+      [side]: {
+        ...cur[side],
+        conn_id: conn.id,
+        conn_key: stableConnKey(conn) ?? "",
+      },
     });
   };
 

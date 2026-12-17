@@ -7,13 +7,15 @@ import type { SavedConnParams } from "../store/types";
  *  live in the encrypted secret store (see `src-tauri/src/secret_store`). */
 export type LocalConnMeta = Omit<
   SavedConnParams,
-  "password" | "ssh_password" | "ssh_key_passphrase" | "name"
+  "password" | "ssh_password" | "ssh_key_passphrase" | "name" | "id"
 > & {
   name: string;
+  /** Permanent id (spec 0032 AC-1); renames keep it. */
+  id: string;
 };
 
-/** Payload for creating/editing a saved connection. */
-export type LocalConnInput = LocalConnMeta & {
+/** Payload for creating/editing a saved connection. Rust assigns the id. */
+export type LocalConnInput = Omit<LocalConnMeta, "id"> & {
   password?: string;
   ssh_password?: string;
   ssh_key_passphrase?: string;

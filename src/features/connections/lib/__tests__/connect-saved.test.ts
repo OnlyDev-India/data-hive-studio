@@ -30,6 +30,7 @@ import { connectSaved, needsPassword } from "../connect-saved";
 
 const pgSaved: SavedConnParams = {
   kind: "postgres",
+  id: "id-orders",
   name: "Orders",
   host: "db.example",
   port: 5433,
@@ -40,6 +41,7 @@ const pgSaved: SavedConnParams = {
 
 const mongoSaved: SavedConnParams = {
   kind: "mongodb",
+  id: "id-events",
   name: "Events",
   host: "mongo.example",
   port: 27017,
@@ -51,6 +53,7 @@ const mongoSaved: SavedConnParams = {
 
 const sqliteSaved: SavedConnParams = {
   kind: "sqlite",
+  id: "id-local",
   name: "local.db",
   host: "",
   port: 0,
@@ -89,10 +92,10 @@ describe("connectSaved", () => {
   // covers: AC-22, AC-16
   it("connects PostgreSQL with the same payload the form would send", async () => {
     const conn = await connectSaved("postgres", pgSaved);
-    // The saved name goes along as Rust's naming hint (spec 0030 AC-2).
+    // The saved entry's id goes along as Rust's hint (spec 0032 AC-7).
     expect(api.connectPostgres).toHaveBeenCalledWith(
       pgConnectParams(pgFormFromSaved(pgSaved)),
-      "Orders",
+      "id-orders",
     );
     expect(openConn).toHaveBeenCalledWith(conn);
     expect(useStudioStore.getState().recentParams.p1).toMatchObject({
@@ -125,7 +128,7 @@ describe("connectSaved", () => {
     await connectSaved("documentdb", docdb);
     expect(api.connectMongo).toHaveBeenCalledWith(
       mongoConnectParams(mongoFormFromSaved(docdb)),
-      "Events",
+      "id-events",
     );
     expect(useStudioStore.getState().recentParams.m1.kind).toBe("documentdb");
     expect(useStudioStore.getState().mongoConnecting).toBe(false);
@@ -136,13 +139,13 @@ describe("connectSaved", () => {
     expect(api.openDatabasePath).toHaveBeenLastCalledWith(
       "/tmp/local.db",
       undefined,
-      "local.db",
+      "id-local",
     );
     await connectSaved("sqlite", { ...sqliteSaved, read_only: true });
     expect(api.openDatabasePath).toHaveBeenLastCalledWith(
       "/tmp/local.db",
       expect.objectContaining({ read_only: true }),
-      "local.db",
+      "id-local",
     );
     expect(openConn).toHaveBeenCalledTimes(2);
   });

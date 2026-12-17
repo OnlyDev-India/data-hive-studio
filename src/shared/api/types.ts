@@ -55,6 +55,14 @@ export interface ConnectionInfo extends ConnGuard {
   /** MySQL family only (spec 0025 AC-2): the server the adapter detected,
    *  which may differ from the picker entry in `kind`. */
   server?: ServerDescriptor;
+  /** What everything built up on this connection is filed under (spec
+   *  0032 AC-2): `saved:<id>` for a saved entry, else the full target key.
+   *  Set by Rust; never build one from connection fields. `null` (or
+   *  absent) when the connection has no target yet: file nothing. */
+  conn_key?: string | null;
+  /** Older keys this connection may take state over from, in order, when
+   *  nothing is filed under `conn_key` yet (AC-8). Desktop connects only. */
+  claim_keys?: string[];
 }
 
 export interface ServerDescriptor {
@@ -202,7 +210,8 @@ export interface FieldShape {
 }
 
 /** One side of a table comparison. `conn_id` is the live session at pick
- *  time; `conn_key` (see `stableConnKey`) finds it again after a restart. */
+ *  time; `conn_key` (the connection's `conn_key`, spec 0032) finds it again
+ *  after a restart. Empty when the connection had no key. */
 export interface TableRef {
   conn_id: string;
   conn_key: string;
@@ -522,11 +531,11 @@ export interface ActivityEntry {
    *  "schema"` covers both. Absent on entries logged before this field
    *  existed; treat as "user" (the entire log used to be user-only). */
   origin?: string;
-  /** Stable identity of the connection this entry belongs to (a file path
-   *  for SQLite, kind+name otherwise) — NOT `conn_id`, which is a fresh id
-   *  every connect and can't match a past session's entries for the same
-   *  database. Absent on entries logged before this field existed, or
-   *  logged in the brief window before a brand-new connection registers. */
+  /** Stable identity of the connection this entry belongs to (its
+   *  `conn_key`, spec 0032) — NOT `conn_id`, which is a fresh id every
+   *  connect and can't match a past session's entries for the same
+   *  database. Absent on entries logged before this field existed, or by a
+   *  connection with no key. */
   conn_key?: string | null;
 }
 

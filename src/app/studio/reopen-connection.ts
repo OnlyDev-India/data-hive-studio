@@ -17,16 +17,14 @@ export async function reopenByKey(
   const back_to = s.activeId;
   let conn: ConnectionInfo | undefined;
   try {
-    const saved = Object.entries(s.savedLocal).find(([name, p]) => {
-      const kind = p.kind || "postgres";
-      return (
-        stableConnKey({
-          kind: kind === "documentdb" ? "mongodb" : kind,
-          name,
-          source_path: p.source_path,
-        }) === conn_key
-      );
-    });
+    // A `saved:<id>` key reopens that entry, whatever it is called now
+    // (spec 0032 AC-3); any other key is a Recent file.
+    const id = conn_key.startsWith("saved:")
+      ? conn_key.slice("saved:".length)
+      : null;
+    const saved = id
+      ? Object.entries(s.savedLocal).find(([, p]) => p.id === id)
+      : undefined;
     if (saved) {
       const [name, p] = saved;
       if (needsPassword(p, WEB))

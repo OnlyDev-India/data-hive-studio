@@ -124,6 +124,17 @@ pub struct ConnectionInfo {
     pub server: Option<ServerDescriptor>,
     #[serde(flatten)]
     pub guard: ConnGuard,
+    /// What everything built up on this connection is filed under (spec
+    /// 0032 AC-2): `saved:<id>` for a verified saved entry, else the target
+    /// key. Set by Rust at connect, never built by the webview. `None` for a
+    /// connection with no target yet, which files nothing.
+    #[serde(default)]
+    pub conn_key: Option<String>,
+    /// Older keys this connection may take state over from when nothing is
+    /// filed under `conn_key` yet, in order (AC-8). Only the desktop connect
+    /// commands fill it; absent on every other response.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claim_keys: Vec<String>,
 }
 
 /// The detected server behind a MySQL family connection.
@@ -204,6 +215,8 @@ mod conn_guard_tests {
             kind: DbKind::Postgres,
             source_path: None,
             server: None,
+            conn_key: None,
+            claim_keys: Vec::new(),
             guard: ConnGuard {
                 read_only: true,
                 env_label: Some("Production".into()),

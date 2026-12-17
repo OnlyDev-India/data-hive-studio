@@ -7,7 +7,6 @@ use crate::db::SqliteAdapter;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use crate::api::{ConnGuard, ConnectionInfo, DbKind};
-use serde_json;
 use super::adapter::DbAdapter;
 use super::conn_target::ConnTarget;
 use super::types::{DbError, DbResult};
@@ -21,8 +20,10 @@ pub(super) struct Registry {
 /// One live connection. `target` is what it points at (spec 0030), set at
 /// connect for every server connection and every SQLite file; `None` for a
 /// database opened from bytes or newly created until it gets a file.
-/// `saved_hint` is the saved entry the webview says it was opened from: a
-/// naming hint only, it never decides an access level.
+/// `saved_hint` is the `id` of the saved entry the connection was opened
+/// from, kept only once its target matches (spec 0032 AC-7): it names the
+/// entry, it never decides an access level. `info.conn_key` is the one key
+/// its state is filed under (spec 0032 AC-2).
 struct Entry {
     info: ConnectionInfo,
     adapter: Arc<dyn DbAdapter>,
@@ -38,36 +39,37 @@ fn registry() -> &'static Mutex<Registry> {
     }))
 }
 
-/// Identity a connection's activity-log entries are filed under — stable
-/// across reconnects/restarts, unlike `ConnectionInfo.id` (a fresh UUID
-/// every connect, minted below in every `open_database`/`connect_*`). A
-/// file path is the most precise identity available for SQLite; everything
-/// else falls back to kind+name.
-fn stable_conn_key(info: &ConnectionInfo) -> String {
+/// The key state was filed under before spec 0032: `sqlite:<path>` for a
+/// SQLite file, else `<kind>:<name>`. Only ever a claim key (AC-8), never
+/// written: it can't tell two servers with a same named database apart.
+pub fn legacy_key(info: &ConnectionInfo) -> String {
     if info.kind == DbKind::Sqlite {
         if let Some(p) = &info.source_path {
             return format!("sqlite:{p}");
         }
     }
-    let kind = serde_json::to_value(info.kind)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_else(|| "unknown".to_string());
-    format!("{kind}:{}", info.name)
+    format!("{}:{}", super::conn_target::kind_name(info.kind), info.name)
 }
 
-/// Resolve a live `conn_id` to its stable key — registered with
-/// `activity::set_conn_key_resolver` at host startup so every logged entry
-/// can be matched across reconnects. `None` once the connection's gone (or,
-/// briefly, before it's registered) — entries logged in that window just
-/// don't get a `conn_key`, same as any pre-this-feature entry.
+/// Resolve a live `conn_id` to its stable key, the `conn_key` stored at
+/// connect — registered with `activity::set_conn_key_resolver` at host
+/// startup so every logged entry can be matched across reconnects. `None`
+/// once the connection's gone, or for a connection with no target.
 pub fn connection_stable_key(conn_id: &str) -> Option<String> {
     registry()
         .lock()
         .unwrap()
         .connections
         .get(conn_id)
-        .map(|e| stable_conn_key(&e.info))
+        .and_then(|e| e.info.conn_key.clone())
+}
+
+/// Replace a live connection's `conn_key` (the desktop links it to a saved
+/// entry after connect, spec 0032 AC-7). A no op once it's closed.
+pub fn set_conn_key(conn_id: &str, key: Option<String>) {
+    if let Some(e) = registry().lock().unwrap().connections.get_mut(conn_id) {
+        e.info.conn_key = key;
+    }
 }
 
 /// A live connection's info (kind, name, guard), `None` once it's closed.
@@ -82,7 +84,7 @@ pub fn connection_info(conn_id: &str) -> Option<ConnectionInfo> {
 }
 
 /// What Rust recorded about a live connection's origin (spec 0030): its
-/// target and the saved name hint. `None` once it's closed.
+/// target and the saved entry `id` hint. `None` once it's closed.
 pub fn connection_link(conn_id: &str) -> Option<(Option<ConnTarget>, Option<String>)> {
     registry()
         .lock()
@@ -97,11 +99,12 @@ pub fn open_connection_ids() -> Vec<String> {
     registry().lock().unwrap().connections.keys().cloned().collect()
 }
 
-/// Records the saved entry a connection was opened from (a naming hint,
-/// spec 0030 AC-8). A no op once the connection is closed.
-pub fn set_saved_hint(conn_id: &str, name: Option<String>) {
+/// Records the `id` of the saved entry a connection was opened from (a
+/// naming hint, spec 0030 AC-8, by id since spec 0032). A no op once the
+/// connection is closed.
+pub fn set_saved_hint(conn_id: &str, id: Option<String>) {
     if let Some(e) = registry().lock().unwrap().connections.get_mut(conn_id) {
-        e.saved_hint = name.filter(|n| !n.trim().is_empty());
+        e.saved_hint = id.filter(|n| !n.trim().is_empty());
     }
 }
 
@@ -127,10 +130,12 @@ pub async fn open_database(
         source_path: None,
         server: None,
         guard,
+        conn_key: None,
+        claim_keys: Vec::new(),
     };
     // Register BEFORE logging, so the resolver can already find it and this
     // very first entry gets a `conn_key` too.
-    insert_connection(info.clone(), adapter, None);
+    let info = insert_connection(info, adapter, None);
     crate::activity::log_ok_origin(&info.id, "connect", &format!("sqlite:{name}"), t, 0, "app");
     Ok(info)
 }
@@ -153,30 +158,51 @@ pub async fn open_database_path(path: &str, guard: ConnGuard) -> DbResult<Connec
         source_path: Some(path.to_string()),
         server: None,
         guard,
+        conn_key: None,
+        claim_keys: Vec::new(),
     };
-    insert_connection(info.clone(), adapter, Some(ConnTarget::file(path)));
+    let info = insert_connection(info, adapter, Some(ConnTarget::file(path)));
     crate::activity::log_ok_origin(&info.id, "connect", &format!("sqlite:{}", path), t, 0, "app");
     Ok(info)
 }
 
 /// Remember the real file a connection should save to (set after the user
 /// exports a newly-created database for the first time). Subsequent saves then
-/// write to that path without asking again.
-pub fn set_database_path(conn_id: &str, path: &str) -> DbResult<()> {
+/// write to that path without asking again. Returns the updated info: an
+/// unsaved connection's `conn_key` follows the new file, a saved one keeps
+/// its `saved:<id>` (spec 0032 AC-11).
+pub fn set_database_path(conn_id: &str, path: &str) -> DbResult<ConnectionInfo> {
     let mut reg = registry().lock().unwrap();
-    if let Some(e) = reg.connections.get_mut(conn_id) {
-        e.info.source_path = Some(path.to_string());
-        // Its file is now its target (spec 0030 AC-10).
-        e.target = Some(ConnTarget::file(path));
+    let e = reg
+        .connections
+        .get_mut(conn_id)
+        .ok_or_else(|| DbError::NotFound(conn_id.to_string()))?;
+    e.info.source_path = Some(path.to_string());
+    // Its file is now its target (spec 0030 AC-10).
+    let target = ConnTarget::file(path);
+    let saved = e.info.conn_key.as_deref().is_some_and(|k| k.starts_with("saved:"));
+    if !saved {
+        e.info.conn_key = Some(target.key());
     }
-    Ok(())
+    e.target = Some(target);
+    Ok(e.info.clone())
 }
 
-fn insert_connection(info: ConnectionInfo, adapter: Arc<dyn DbAdapter>, target: Option<ConnTarget>) {
+/// Registers a connection with its target key as `conn_key` (spec 0032
+/// AC-2, AC-14; the desktop may relink it to a saved entry afterwards) and
+/// returns the info as stored.
+fn insert_connection(
+    mut info: ConnectionInfo,
+    adapter: Arc<dyn DbAdapter>,
+    target: Option<ConnTarget>,
+) -> ConnectionInfo {
+    info.conn_key = target.as_ref().map(ConnTarget::key);
+    info.claim_keys = Vec::new();
     registry().lock().unwrap().connections.insert(
         info.id.clone(),
-        Entry { info, adapter, target, saved_hint: None },
+        Entry { info: info.clone(), adapter, target, saved_hint: None },
     );
+    info
 }
 
 /// Close a connection, merge any pending WAL changes into the database file,
@@ -266,10 +292,12 @@ pub async fn connect_postgres(params: PgParams) -> DbResult<ConnectionInfo> {
                 source_path: None,
                 server: None,
                 guard: params.guard.clone(),
+                conn_key: None,
+                claim_keys: Vec::new(),
             };
             // Register BEFORE logging, so the resolver can already find it
             // and this very first entry gets a `conn_key` too.
-            insert_connection(info.clone(), Arc::new(adapter) as Arc<dyn DbAdapter>, Some(target));
+            let info = insert_connection(info, Arc::new(adapter) as Arc<dyn DbAdapter>, Some(target));
             crate::activity::log_ok_origin(&info.id, "connect", &label, t, 0, "app");
             Ok(info)
         }
@@ -289,9 +317,8 @@ pub async fn connect_mysql(params: MySqlParams, kind: DbKind) -> DbResult<Connec
     }
     let t = std::time::Instant::now();
     let conn_id = uuid::Uuid::new_v4().to_string();
-    // The tab and sidebar name, and the base of `stableConnKey`: the
-    // database when set, else `user@host`, so a server level connection
-    // never keys on an empty name.
+    // The tab and sidebar name: the database when set, else `user@host`, so
+    // a server level connection never shows an empty name.
     let name = params
         .database
         .clone()
@@ -307,8 +334,10 @@ pub async fn connect_mysql(params: MySqlParams, kind: DbKind) -> DbResult<Connec
                 source_path: None,
                 server: Some(adapter.server().descriptor()),
                 guard: params.guard.clone(),
+                conn_key: None,
+                claim_keys: Vec::new(),
             };
-            insert_connection(info.clone(), Arc::new(adapter) as Arc<dyn DbAdapter>, Some(target));
+            let info = insert_connection(info, Arc::new(adapter) as Arc<dyn DbAdapter>, Some(target));
             crate::activity::log_ok_origin(&info.id, "connect", &label, t, 0, "app");
             Ok(info)
         }
@@ -341,10 +370,12 @@ pub async fn connect_mongodb(params: MongoParams) -> DbResult<ConnectionInfo> {
                 source_path: None,
                 server: None,
                 guard: params.guard.clone(),
+                conn_key: None,
+                claim_keys: Vec::new(),
             };
             // Register BEFORE logging, so the resolver can already find it
             // and this very first entry gets a `conn_key` too.
-            insert_connection(info.clone(), Arc::new(adapter) as Arc<dyn DbAdapter>, Some(target));
+            let info = insert_connection(info, Arc::new(adapter) as Arc<dyn DbAdapter>, Some(target));
             crate::activity::log_ok_origin(&info.id, "connect", &label, t, 0, "app");
             Ok(info)
         }
