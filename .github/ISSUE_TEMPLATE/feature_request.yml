@@ -1,0 +1,61 @@
+name: Feature request
+description: Something you wish DH Studio could do.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please check the open issues first in case someone already asked for it; a thumbs up on that issue helps us see what matters most.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Tell us what you are trying to do and what gets in the way today.
+      placeholder: "When I compare two tables I can't ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+      description: Describe the feature as you picture it. Rough is fine.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do instead today?
+      description: Workarounds, other tools, or other ways you considered.
+
+  - type: dropdown
+    id: engines
+    attributes:
+      label: Which databases does this matter for?
+      multiple: true
+      options:
+        - SQLite
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+        - MongoDB
+        - All of them
+
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to help build it?
+      description: Totally optional. See CONTRIBUTING.md if you do.
+      options:
+        - Not right now
+        - Yes, I would like to open a pull request
+        - Yes, with some guidance
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, mockups, or examples from other tools.
