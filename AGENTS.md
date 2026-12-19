@@ -21,6 +21,7 @@ bun run lint             # eslint
 bun run typecheck        # tsc
 bun run test:unit        # frontend tests (vitest)
 bun run test             # backend tests (cargo test -p dh-core)
+bun test scripts/release # release script tests (Bun runner; vitest excludes scripts/)
 ```
 
 ## Specs
@@ -38,6 +39,7 @@ Stored outside the repo in the workspace `app-docs/` folder (`../app-docs/specs/
 - `tauri.conf.json` is the version source of truth; CI fails if package.json/Cargo.toml drift.
 - No backend `.rs` file over 500 lines outside test blocks: split by job into `foo/mod.rs` plus topic files, and keep public paths through `pub use` (Tauri command modules use `pub use x::*`, so the handler paths in `src-tauri/src/lib.rs` stay unchanged).
 - React Compiler is on (`vite.config.ts`, not in vitest): never write `x!.y` on a nullable `x` inside a closure, since the compiler reads it during render and crashes while `x` is null.
+- Floating popups (dropdown menu, context menu, popover, tooltip, select) put their positioner on `z-110`, above Dialog's `z-100`; anything lower opens hidden behind the Settings dialog. A new floating primitive in `src/shared/components/ui/` uses `z-110` too (`ui/__tests__/overlay-layers.test.tsx` guards this).
 - Tab labels in `tabLabel` (`src/shared/store/tab-utils.ts`) are fixed names; never number a new tab kind (`Compare`, not `Compare 2`).
 
 ## Context files

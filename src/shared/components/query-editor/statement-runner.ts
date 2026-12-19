@@ -60,9 +60,33 @@ function currentStatement(doc: string, cursor: number, split: SplitDialect) {
  *  against `@codemirror/state`'s `Text.lineAt`). Trimming the range down to
  *  its actual (non-whitespace) content first is what the gutter button
  *  anchor and the frame box both need to land on the right line/statement
- *  instead of colliding with the one before it. */
-function trimmedRange(text: string, start: number) {
-  const lead = text.length - text.trimStart().length;
+ *  instead of colliding with the one before it.
+ *
+ *  Leading comments are skipped too: a range starts right after the previous
+ *  `;`, so a comment written above a statement sits inside its range, and
+ *  the button and box belong on the first line of code. The comments use the
+ *  same syntax `statementRanges` treats as comments (`#` only for MySQL). */
+export function trimmedRange(
+  text: string,
+  start: number,
+  split: SplitDialect = "default",
+) {
+  let lead = 0;
+  for (;;) {
+    while (lead < text.length && /\s/.test(text[lead])) lead++;
+    const two = text.slice(lead, lead + 2);
+    if (
+      two === "--" ||
+      two === "//" ||
+      (split === "mysql" && text[lead] === "#")
+    ) {
+      const nl = text.indexOf("\n", lead);
+      lead = nl === -1 ? text.length : nl + 1;
+    } else if (two === "/*") {
+      const close = text.indexOf("*/", lead + 2);
+      lead = close === -1 ? text.length : close + 2;
+    } else break;
+  }
   const trail = text.length - text.trimEnd().length;
   return { start: start + lead, end: start + text.length - trail };
 }
@@ -264,7 +288,11 @@ export function statementGutter(
         const doc = view.state.doc.toString();
         const stmt = statementRanges(doc, split).find((r) => {
           if (r.end <= r.start) return false;
-          const trimmed = trimmedRange(doc.slice(r.start, r.end), r.start);
+          const trimmed = trimmedRange(
+            doc.slice(r.start, r.end),
+            r.start,
+            split,
+          );
           if (trimmed.end <= trimmed.start) return false;
           return view.state.doc.lineAt(trimmed.start).from === line.from;
         });
@@ -292,11 +320,13 @@ export function statementRect(
   view: EditorView,
   rawFrom: number,
   rawTo: number,
+  split: SplitDialect = "default",
 ) {
   if (rawTo <= rawFrom) return null;
   const { start: from, end: to } = trimmedRange(
     view.state.sliceDoc(rawFrom, rawTo),
     rawFrom,
+    split,
   );
   if (to <= from) return null;
   const startCoords = view.coordsAtPos(from, 1);
@@ -372,7 +402,7 @@ export function statementFrameLayer(
       // left the terminator sitting just outside the box. Include it here
       // when there is one (the last statement in the doc may have none).
       const to = doc[stmt.end] === ";" ? stmt.end + 1 : stmt.end;
-      const rect = statementRect(view, stmt.start, to);
+      const rect = statementRect(view, stmt.start, to, split);
       return rect
         ? [
             new RectangleMarker(

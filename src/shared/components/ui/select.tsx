@@ -80,9 +80,9 @@ function SelectContent({
         alignItemWithTrigger={alignItemWithTrigger}
         // Above Dialog's z-100 (dialog.tsx) — a Select opened from inside a
         // Dialog (e.g. the Settings dialog's Font size unit picker) would
-        // otherwise render its popup behind the dialog itself, since every
-        // other floating popup in this file set (dropdown-menu/context-menu/
-        // popover/tooltip) only goes up to the shared z-50 base.
+        // otherwise render its popup behind the dialog itself. Every floating
+        // popup (dropdown-menu, context-menu, popover, tooltip) shares this
+        // z-110 layer for the same reason.
         className="isolate z-110"
       >
         <SelectPrimitive.Popup
