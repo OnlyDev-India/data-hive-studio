@@ -61,7 +61,7 @@ function ContextMenuContent({
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Positioner
-        className="isolate z-50"
+        className="isolate z-110"
         align={align}
         alignOffset={alignOffset}
         side={side}
