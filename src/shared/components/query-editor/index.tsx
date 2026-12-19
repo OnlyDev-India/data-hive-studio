@@ -54,6 +54,7 @@ import { EditorContextMenu } from "./editor-context-menu";
 import { EditorSearchBar } from "./editor-search-bar";
 import { EditorAskBar } from "./editor-ask-bar";
 import { getTooltipRoot } from "./tooltip-root";
+import { editorStackingTheme } from "./editor-stacking";
 import {
   schemaCompletions,
   sqlLanguageSupport,
@@ -782,6 +783,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
           fontSizeTheme,
           editorSearch,
           editorSearchMatchTheme,
+          editorStackingTheme,
           editorSelectOccurrenceKeymap,
           // JS parsing/highlighting. The raw language keeps CodeMirror's built-in
           // JS keyword completions (`default`, `do`, …) out of the console's
@@ -842,6 +844,7 @@ export const QueryEditor = forwardRef<QueryEditorHandle, QueryEditorProps>(
         fontSizeTheme,
         editorSearch,
         editorSearchMatchTheme,
+        editorStackingTheme,
         editorSelectOccurrenceKeymap,
         sqlLanguageSupport(keywordCase, schema, completions, sqlDialect),
         // Register the schema-aware source alongside lang-sql's built-ins.
