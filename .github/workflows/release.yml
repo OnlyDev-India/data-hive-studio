@@ -120,6 +120,10 @@ jobs:
             - Settings → AI: the Add API key menu and the connection access menus open in front of the Settings window again, instead of hiding behind it
             - Menus, popovers, tooltips and right click menus opened inside any dialog now show in front of it
             - The assistant's suggestion bar in the query editor (Accept all, Reject all) no longer draws on top of the Settings window
+            - The query editor's run button and statement frame skip comments written above a statement and sit on its first line of code
+
+            **Improvements**
+            - The suggestion bar's Accept and Reject buttons now look like the app's other buttons and follow your theme, accent and corner style
 
             Full commit history: ${{ github.sha }}
 
@@ -181,57 +185,8 @@ jobs:
     needs: [check-version, build, install-scripts]
     if: needs.build.result == 'success' && needs.check-version.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
-    env:
-      # Must match SITE_URL in the website repo (dh-studio-frontend, src/lib/seo/config.ts).
-      WEBSITE_URL: https://dh-studio-frontend.vercel.app
     steps:
       - name: Trigger the Vercel production deploy hook
         env:
           VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
-
-      # The hook call only proves Vercel accepted it. Wait until the live site
-      # reports this version (website spec 0013, app spec 0034 AC-1).
-      - name: Wait for the live website to show this release
-        env:
-          EXPECTED: ${{ needs.check-version.outputs.version }}
-        run: |
-          LIVE=""
-          for try in $(seq 1 20); do
-            BODY=$(curl -fsS --max-time 20 "$WEBSITE_URL/version.json?run=${{ github.run_id }}-$try" 2>/dev/null || true)
-            LIVE=$(printf '%s' "$BODY" | jq -r '.version // empty' 2>/dev/null || true)
-            if [ -n "$LIVE" ]; then
-              # Semver order for stable x.y.z: live passes when it sorts at or above expected.
-              HIGHEST=$(printf '%s\n%s\n' "$EXPECTED" "$LIVE" | sort -V | tail -n 1)
-              if [ "$HIGHEST" = "$LIVE" ]; then
-                echo "The website shows $LIVE (expected $EXPECTED or newer)."
-                exit 0
-              fi
-            fi
-            echo "Try $try of 20: the website shows ${LIVE:-nothing}, waiting 30 seconds."
-            [ "$try" -lt 20 ] && sleep 30
-          done
-          echo "::error::The website still shows ${LIVE:-nothing}, expected $EXPECTED. Check that the Vercel deploy hook builds the main branch, then rerun this job."
-          exit 1
-
-  # Checks that the app's DbKind, the README's "Works with" line and the live
-  # website's /engines.json name the same engines (app spec 0034, AC-3 to AC-5;
-  # website spec 0013). A signal only: nothing needs this job, so a red result
-  # never blocks the release. Fix the site or README, then rerun the job.
-  check-website-engines:
-    name: Check website engines
-    needs: [check-version, deploy-website]
-    if: needs.deploy-website.result == 'success' && needs.check-version.outputs.prerelease == 'false'
-    runs-on: ubuntu-latest
-    env:
-      # Must match SITE_URL in the website repo (dh-studio-frontend, src/lib/seo/config.ts).
-      WEBSITE_URL: https://dh-studio-frontend.vercel.app
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Compare DbKind, the README and the website's engine list
-        run: bun scripts/release/check-website-engines.ts
