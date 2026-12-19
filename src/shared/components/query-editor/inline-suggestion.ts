@@ -262,26 +262,56 @@ const suggestionTheme = EditorView.baseTheme({
   },
   ".cm-assist-actions": {
     display: "flex",
+    flexShrink: "0",
     gap: "4px",
     padding: "2px 6px",
   },
+  // Mirrors the app's Button (ui/button.tsx): Accept is the default (accent
+  // colored) variant, Reject the outline one. Tokens only, so the buttons
+  // follow light/dark, the accent and the corner preset.
   ".cm-assist-btn": {
-    font: "inherit",
-    fontSize: "11px",
-    lineHeight: "16px",
-    padding: "0 6px",
-    borderRadius: "4px",
-    border: "1px solid var(--border)",
-    background: "var(--background)",
-    color: "var(--foreground)",
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: "0",
+    whiteSpace: "nowrap",
+    height: "20px",
+    padding: "0 8px",
+    fontFamily: "var(--font-sans-active)",
+    fontSize: "0.6875rem",
+    fontWeight: "500",
+    lineHeight: "1rem",
+    borderRadius: "var(--radius-control-active)",
+    border: "1px solid transparent",
     cursor: "pointer",
+    transition: "background-color 120ms, color 120ms",
+  },
+  ".cm-assist-btn:focus-visible": {
+    outline: "none",
+    boxShadow:
+      "0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent)",
   },
   ".cm-assist-accept": {
-    borderColor: "var(--diff-add-foreground)",
-    color: "var(--diff-add-foreground)",
+    background: "var(--primary)",
+    color: "var(--primary-foreground)",
+  },
+  ".cm-assist-accept:hover": {
+    background: "color-mix(in oklch, var(--primary) 90%, transparent)",
   },
   ".cm-assist-reject": {
+    background: "transparent",
+    borderColor: "var(--border)",
+    color: "var(--foreground)",
+  },
+  ".cm-assist-reject:hover": {
+    background: "var(--accent)",
+    color: "var(--accent-foreground)",
+  },
+  // The panel host keeps CodeMirror's (or One Dark's) own gray fill and
+  // border unless the app's tokens replace them here.
+  ".cm-panels.cm-panels-top:has(> .cm-assist-panel)": {
+    background: "var(--muted)",
     color: "var(--muted-foreground)",
+    borderBottom: "1px solid var(--border)",
   },
   ".cm-assist-panel": {
     display: "flex",
@@ -289,12 +319,14 @@ const suggestionTheme = EditorView.baseTheme({
     justifyContent: "space-between",
     gap: "8px",
     padding: "2px 4px 2px 8px",
-    fontFamily: "var(--font-sans, inherit)",
-    fontSize: "12px",
+    fontFamily: "var(--font-sans-active)",
+    fontSize: "0.75rem",
     color: "var(--muted-foreground)",
     background: "var(--muted)",
   },
   ".cm-assist-label": {
+    flex: "1 1 auto",
+    minWidth: "0",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
